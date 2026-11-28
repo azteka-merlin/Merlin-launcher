@@ -259,6 +259,15 @@ inline bool AutoCloudRuleMatchesCurrentPlatform(uint32_t mask) {
     return AutoCloudRuleMatchesPlatform(mask, AutoCloudEffectivePlatform::Current);
 }
 
+inline std::vector<AutoCloudRuleNative> SelectAutoCloudRulesForPlatform(
+    const std::vector<AutoCloudRuleNative>& rules, AutoCloudEffectivePlatform platform) {
+    std::vector<AutoCloudRuleNative> selected;
+    for (const auto& rule : rules) {
+        if (AutoCloudRuleMatchesPlatform(rule.platforms, platform)) selected.push_back(rule);
+    }
+    return selected;
+}
+
 // appinfo.vdf KV tree parsing
 
 inline std::vector<AppInfoKVNode> ParseAppInfoKV(const std::vector<uint8_t>& data, size_t& offset,

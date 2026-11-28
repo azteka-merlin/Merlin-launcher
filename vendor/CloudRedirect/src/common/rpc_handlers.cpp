@@ -1021,8 +1021,15 @@ RpcResult HandleGetChangelist(uint32_t appId, const std::vector<PB::Field>& reqB
     std::vector<RuleRoot> ruleRoots;
     {
         if (!steamPath.empty()) {
-            auto rules = AutoCloudScan::GetRules(steamPath, appId, accountId);
+            auto rules = AutoCloudUtil::SelectAutoCloudRulesForPlatform(
+                AutoCloudScan::GetRules(steamPath, appId, accountId),
+                AutoCloudUtil::AutoCloudEffectivePlatform::Current);
             for (const auto& r : rules) {
+                // Match the scanner's platform selection before expanding a
+                // stored file into rule roots. Otherwise identical Windows/Mac
+                // paths produce foreign roots in the Windows download inventory.
+                // GetRules already applies the active root overrides; keep its
+                // raw cloudRoot below so valid overrides retain cloud identity.
                 // Use RAW rule root (cloudRoot), not override-resolved root. Native
                 // keys cloud storage by raw root; collapsing loses cross-root dupes.
                 const std::string& rawRoot =
