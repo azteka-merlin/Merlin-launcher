@@ -70,6 +70,7 @@ const { createLibraryCatalogClient } = require('./src/main/library/library-catal
 const { createLibraryCatalogService } = require('./src/main/library/library-catalog-service');
 const { createLibraryCatalogStore } = require('./src/main/library/library-catalog-store');
 const { createLibraryService } = require('./src/main/library/library-service');
+const { createLibraryUpdatePublisher } = require('./src/main/library/library-update-publisher');
 const { createDllInstaller } = require('./src/main/lumacore/dll-installer');
 const { createCloudSyncService } = require('./src/main/cloud-sync/cloud-sync-service');
 const { migrateCloudDefault } = require('./src/main/cloud-sync/cloud-default');
@@ -386,10 +387,15 @@ const libraryCatalogService = createLibraryCatalogService({
     })
 });
 
+const publishLibraryUpdate = createLibraryUpdatePublisher({
+    getItems: () => libraryService.list(),
+    getWindow: () => mainWindow
+});
 const libraryService = createLibraryService({
     fs,
     path,
     configStore,
+    onInvalidated: publishLibraryUpdate,
     cacheStore: createLibraryCacheStore({
         fs,
         path,

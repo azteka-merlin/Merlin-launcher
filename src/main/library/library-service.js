@@ -12,7 +12,8 @@ function createLibraryService({
     catalogStore,
     catalogService,
     steamService,
-    shell
+    shell,
+    onInvalidated = () => {}
 }) {
     let cachedItems = null;
     let metadataRefresh = null;
@@ -22,6 +23,8 @@ function createLibraryService({
     function invalidate() {
         metadataGeneration += 1;
         cachedItems = null;
+        try { onInvalidated(); }
+        catch (error) { console.warn('Unable to notify Library changes:', error.message); }
     }
 
     function steamPaths() {

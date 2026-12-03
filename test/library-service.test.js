@@ -90,9 +90,30 @@ function serviceFor(fixture, download, overrides = {}) {
             }
         },
         steamService: overrides.steamService || { isRunning: async () => true },
-        shell: overrides.shell || { openPath: async () => '' }
+        shell: overrides.shell || { openPath: async () => '' },
+        onInvalidated: overrides.onInvalidated
     });
 }
+
+test('adding a local Lua publishes a new inventory even after the Library was already loaded', async t => {
+    const { createLibraryUpdatePublisher } = require('../src/main/library/library-update-publisher');
+    const fixture = createFixture();
+    t.after(() => fs.rmSync(fixture.root, { recursive: true, force: true }));
+    const sent = [];
+    const window = { webContents: { send: (...args) => sent.push(args) } };
+    let service;
+    const publish = createLibraryUpdatePublisher({ getItems: () => service.list(), getWindow: () => window });
+    service = serviceFor(fixture, async () => assert.fail('Local inventory must not query remote sources'), { onInvalidated: publish });
+    assert.deepEqual((await service.list()).items, []);
+    fs.writeFileSync(path.join(fixture.luaDirectory, '3240220.lua'), 'addappid(3240220)');
+    service.invalidate();
+    service.recordName('3240220', 'GTA V Enhanced');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0][0], 'library:updated');
+    assert.equal(sent[0][1][0].appId, '3240220');
+    assert.equal(sent[0][1][0].gameName, 'GTA V Enhanced');
+});
 
 test('reuses cached metadata without downloading the remote catalog', async t => {
     const fixture = createFixture();
