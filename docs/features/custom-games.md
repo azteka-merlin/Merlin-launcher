@@ -4,6 +4,8 @@ O catálogo de `/custom-games` usa o header `x-merlin-custom-games-protocol: 2`.
 
 Cada publicação contém um pacote ZIP ou pasta. Em ports, `game` pode constar do novo pacote: nesse caso, os arquivos catalogados nessa pasta são atualizados; se não constar, a pasta `game` instalada permanece intacta. O Launcher baixa somente os arquivos necessários.
 
+Na instalação por pasta, a fila intercala objetos grandes e pequenos sem aguardar o fim de uma categoria. Download e extração usam slots independentes: até quatro transferências para filas mistas (até doze quando só restam objetos pequenos no início da transferência) e até duas extrações. São admitidos no máximo seis bundles ainda não extraídos, incluindo downloads em andamento, para limitar o acúmulo no disco. Bundles completos de uma retomada extraem primeiro; se já ultrapassam esse limite, novos bundles aguardam, mas arquivos diretos podem avançar. Falhas e cancelamento aguardam as tarefas ativas terminarem antes de finalizar a operação, preservando os checkpoints existentes.
+
 ## Integridade
 
 `customGames.verify(id)` / IPC `custom-games:verify` verifica os arquivos declarados com SHA-256 em streaming, tamanho e existência. O resultado distingue arquivos ausentes, alterados e sem acesso, sem modificar a instalação. Há progresso, cancelamento e uma amostra de até 100 caminhos problemáticos no contrato; a interface mostra até cinco caminhos com texto seguro e limitado.

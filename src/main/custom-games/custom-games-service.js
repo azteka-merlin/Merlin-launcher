@@ -3,7 +3,8 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { createHash, randomUUID } = require('node:crypto');
 const { extractSafeZip, safeEntryPath } = require('./safe-zip');
-const { createTransferMeter, createTaskLimiter } = require('./transfer-progress');
+const { createTransferMeter } = require('./transfer-progress');
+const { runFolderTransferPipeline } = require('./folder-transfer-pipeline');
 const { normalizeIntegrityManifest, verifyInstalledFiles } = require('./integrity');
 const { createUpdatePlan, stageUpdate, applyUpdate, recoverUpdate, removeWorkspace, protectedFile } = require('./update-files');
 const { privilegedGameOperations } = require('./privileged-game-operations');
@@ -925,8 +926,7 @@ function createCustomGamesService({ app, axios, authSession, apiBaseUrl, shell, 
         };
         report();
 
-        const limitExtraction = createTaskLimiter(Math.max(1, Math.min(2, Number(extractionConcurrency) || 1)));
-        const extractBundle = bundle => limitExtraction(async () => {
+        const extractBundle = async bundle => {
             if (extractedBundles.has(bundle.id)) return;
             if (operation.controller.signal.aborted) throw new Error('cancelled');
             for (const member of bundle.members) {
@@ -951,7 +951,7 @@ function createCustomGamesService({ app, axios, authSession, apiBaseUrl, shell, 
             await stateWrites;
             await fs.promises.unlink(bundle.target);
             report();
-        });
+        };
 
         const downloadFile = async (file, integrityAttempt = 0) => {
             let offset = localSizes.get(file.id) || 0;
@@ -1077,42 +1077,17 @@ function createCustomGamesService({ app, axios, authSession, apiBaseUrl, shell, 
             completedFiles += 1;
             if (!file.members) installedFiles += 1;
             report();
-            if (file.members) await extractBundle(file);
         };
-        const orderedFiles = normalizedFiles.filter(file => localSizes.get(file.id) !== file.sizeBytes)
-            .sort((a, b) => b.sizeBytes - a.sizeBytes);
-        let firstFailure;
-        const stopWorkers = error => {
-            firstFailure ??= error;
-            operation.controller.abort();
-            throw error;
-        };
-        const runQueue = async (queue, workers) => {
-            let next = 0;
-            const worker = async () => {
-                while (next < queue.length) {
-                    const file = queue[next++];
-                    try { await downloadFile(file); }
-                    catch (error) { stopWorkers(error); }
-                }
-            };
-            const results = await Promise.allSettled(Array.from({ length: Math.min(workers, queue.length) }, worker));
-            const failure = results.find(result => result.status === 'rejected');
-            if (failure) throw failure.reason;
-        };
+        const pendingFiles = normalizedFiles.filter(file => localSizes.get(file.id) !== file.sizeBytes);
         // Complete ZIPs from an interrupted run can extract immediately. New ZIPs
         // extract as soon as their download/hash finishes, not after the whole game.
         const readyBundles = normalizedBundles.filter(bundle => !extractedBundles.has(bundle.id) && localSizes.get(bundle.id) === bundle.sizeBytes);
-        const transfers = (async () => {
-            await runQueue(orderedFiles.filter(file => file.sizeBytes >= SMALL_FILE_LIMIT), DOWNLOAD_WORKERS);
-            await runQueue(orderedFiles.filter(file => file.sizeBytes < SMALL_FILE_LIMIT), SMALL_FILE_WORKERS);
-        })();
-        const results = await Promise.allSettled([
-            transfers.catch(stopWorkers),
-            ...readyBundles.map(bundle => extractBundle(bundle).catch(stopWorkers)),
-        ]);
-        const failure = results.find(result => result.status === 'rejected');
-        if (failure) throw firstFailure || failure.reason;
+        await runFolderTransferPipeline({ files: pendingFiles, readyBundles,
+            download: downloadFile, extract: extractBundle, signal: operation.controller.signal,
+            onError: () => operation.controller.abort(),
+            downloadConcurrency: pendingFiles.every(file => file.sizeBytes < SMALL_FILE_LIMIT) ? SMALL_FILE_WORKERS : DOWNLOAD_WORKERS,
+            extractionConcurrency: Math.max(1, Math.min(2, Number(extractionConcurrency) || 1)),
+            maxPendingBundles: 6, smallFileLimit: SMALL_FILE_LIMIT });
         if (normalizedFiles.some(file => localSizes.get(file.id) !== file.sizeBytes)) throw new Error('incomplete_download');
         report(true);
         await saveJson(stateFile, state);
