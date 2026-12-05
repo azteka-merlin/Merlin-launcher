@@ -1144,11 +1144,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const text = document.createElement('p');
         text.className = 'premium-launch-notice-text';
 
-        const activationType = result?.activationType || item?.activationType || 'steam_ticket';
         const launchExecutablePath = result?.launchExecutablePath || item?.launchExecutablePath || '';
-        const shouldShowPath = activationType === 'third_party' && launchExecutablePath;
 
-        if (shouldShowPath) {
+        if (launchExecutablePath) {
             text.textContent = tr('premium_launch_notice_manual');
             const pathNode = document.createElement('code');
             pathNode.className = 'premium-launch-notice-path';

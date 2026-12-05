@@ -42,6 +42,32 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 const item = status => ({ appId: '123', gameName: 'Jogo', archiveAvailable: true, activationLimit: 2,
     availability: { availableSlots: 2, cooldownEntries: [] }, viewer: { status, cooldownUntil: '2099-01-01T00:00:00Z' } });
 
+for (const scenario of [
+    { name: 'standard with optional executable', type: 'steam_ticket', catalogPath: 'bin/game.exe' },
+    { name: 'standard without executable', type: 'steam_ticket', catalogPath: null },
+    { name: 'third-party executable', type: 'third_party', catalogPath: 'game.exe' },
+    { name: 'activation result executable overrides catalog', type: 'steam_ticket', catalogPath: 'old.exe', resultPath: 'bin/new.exe' },
+]) {
+    test(`completion notice: ${scenario.name}`, async () => {
+        const game = { ...item('available'), activationType: scenario.type, launchExecutablePath: scenario.catalogPath };
+        const ui = harness({
+            list: async () => ({ success: true, online: true, items: [game] }),
+            refresh: async () => ({ success: true, online: true, items: [item('cooldown')] }),
+            activate: async () => ({ success: true, activationType: scenario.type,
+                gamePath: 'C:\\Games\\Example', launchExecutablePath: scenario.resultPath }),
+        });
+        ui.window.merlinView.set('premium'); await settle();
+        ui.button().click(); await settle(); await settle();
+        assert.equal(ui.get('premiumProgressCard').dataset.state, 'success');
+        const notice = ui.get('premiumProgressLaunchNotice');
+        assert.equal(notice.hidden, false);
+        const executable = scenario.resultPath || scenario.catalogPath;
+        assert.equal(notice.children[2].textContent, executable ? 'premium_launch_notice_manual' : 'premium_launch_notice_steam');
+        assert.equal(notice.children.length, executable ? 4 : 3);
+        if (executable) assert.equal(notice.children[3].textContent, `C:\\Games\\Example\\${executable.replace(/\//g, '\\')}`);
+    });
+}
+
 test('catalog refresh changes availability without reloading or replacing the displayed cover', async () => {
     let imageLoads=0;
     const original=item('available'); const updated=item('cooldown');
