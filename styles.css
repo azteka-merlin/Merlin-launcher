@@ -2363,7 +2363,7 @@ webview {
 .corrections-progress-card.premium-progress-card {
     width: min(700px, calc(100vw - 36px));
     height: min(700px, calc(100vh - 36px));
-    max-height: calc(600vh - 36px);
+    max-height: calc(100vh - 3rem);
     padding: 1.75rem;
 }
 
@@ -5153,6 +5153,39 @@ h1,h2,h3,.side-nav-btn,.btn,.config-kicker,.access-eyebrow,.access-label { font-
     }
 }
 
+#premiumProgressModal .premium-progress-card {
+    height: auto;
+    max-height: calc(100vh - 3rem);
+    min-height: 0;
+    overflow: hidden;
+}
+
+.premium-progress-body,
+.library-modal-scroll-body {
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(155, 112, 220, .68) transparent;
+}
+
+.premium-progress-body::-webkit-scrollbar,
+.library-modal-scroll-body::-webkit-scrollbar {
+    width: 6px;
+}
+
+.premium-progress-body::-webkit-scrollbar-thumb,
+.library-modal-scroll-body::-webkit-scrollbar-thumb {
+    border-radius: 8px;
+    background: rgba(155, 112, 220, .58);
+}
+
+#premiumProgressModal .library-modal-actions {
+    flex-shrink: 0;
+    flex-wrap: wrap;
+}
+
 .service-status-badge {
     display: inline-flex;
     align-items: center;
@@ -5984,3 +6017,60 @@ body[data-merlin-view="steam-store"] .steam-context-bar {
 
 #premiumWishlistView.library-view { padding: clamp(1rem, 2vw, 1.75rem); }
 #premiumWishlistView .library-card { width: min(100%, 1360px); min-height: auto; margin-inline: auto; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+
+/* Keep dialogs reachable at small window heights and with longer translations. */
+.library-modal > .library-modal-card {
+    min-height: 0;
+    max-height: calc(100vh - 3rem);
+    overflow-wrap: anywhere;
+}
+
+.library-modal > .library-modal-card:not(.welcome-modal-card):not(.premium-progress-card):not(.premium-intro-card):not(.poll-modal-card) {
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.library-modal .library-modal-actions,
+.license-reset-modal-actions {
+    flex-wrap: wrap;
+    flex-shrink: 0;
+}
+
+.library-modal-actions > .btn {
+    max-width: 100%;
+    white-space: normal;
+}
+
+.library-modal > .premium-intro-card,
+.library-modal > .poll-modal-card {
+    overflow: hidden;
+}
+
+.library-modal-scroll-body {
+    flex: 1 1 auto;
+}
+
+.premium-intro-card .library-modal-actions {
+    margin-top: 1.25rem;
+}
+
+.welcome-modal-body,
+.faq-sidebar {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.faq-modal-header,
+.faq-search-wrap {
+    flex-shrink: 0;
+}
+
+.license-gate-card,
+.license-reset-modal-card {
+    max-width: 100%;
+    max-height: calc(100vh - 4rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+}
