@@ -152,15 +152,17 @@
         function renderMajor(release) {
             const layout = element('div', 'release-notes-major-layout');
             const copy = element('div', 'release-notes-major-copy');
+            const body = element('div', 'release-notes-major-body');
             const header = element('header', 'release-notes-major-header');
             header.append(brandBlock());
             header.append(element('span', 'release-notes-version', tr('release_notes_version', { version: displayVersion(release.version) })));
             header.append(accentTitle(release.title, release.version));
             header.append(element('p', 'release-notes-subtitle', release.subtitle));
-            copy.append(header);
+            body.append(header);
             const highlights = element('div', 'release-notes-features');
             release.highlights.slice(0, 5).forEach((item) => highlights.append(featureCard(item)));
-            copy.append(highlights);
+            body.append(highlights);
+            copy.append(body);
             const actions = element('div', 'release-notes-actions');
             const explore = button('release-notes-primary', tr('release_notes_explore', { version: displayVersion(release.version) }), iconPaths.sparkles);
             const changes = button('release-notes-secondary', tr('release_notes_all_changes'));

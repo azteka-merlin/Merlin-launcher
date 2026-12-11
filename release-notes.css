@@ -20,7 +20,9 @@ body.release-notes-open { overflow: hidden; }
 .release-notes-full[hidden] { display: none; }
 
 .release-notes-major-layout { display: grid; grid-template-columns: minmax(0, 52%) minmax(0, 48%); width: 100%; height: 100%; }
-.release-notes-major-copy { position: relative; z-index: 2; display: flex; min-width: 0; flex-direction: column; padding: 38px 0 30px 50px; }
+.release-notes-major-copy { position: relative; z-index: 2; display: flex; min-width: 0; min-height: 0; box-sizing: border-box; flex-direction: column; padding: 38px 0 30px 50px; }
+.release-notes-major-body { min-height: 0; flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #704b9b transparent; }
+.release-notes-major-copy > .release-notes-actions { flex: 0 0 auto; margin-top: 0; padding-right: 16px; }
 .release-notes-major-header { display: grid; justify-items: start; }
 .release-notes-brand { display: flex; align-items: center; gap: 13px; color: #f7f8ff; font-size: 20px; font-weight: 750; letter-spacing: .17em; }
 .release-notes-brand img { width: 48px; height: 48px; object-fit: contain; filter: drop-shadow(0 0 10px rgba(148, 58, 255, .2)); }
@@ -94,7 +96,8 @@ body.release-notes-open { overflow: hidden; }
     .release-notes-overlay { padding: 14px; }
     .release-notes-dialog { width: calc(100vw - 28px); height: calc(100vh - 28px); overflow-y: auto; overscroll-behavior: contain; }
     .release-notes-major-layout { grid-template-columns: minmax(0, 1fr); height: auto; min-height: 100%; }
-    .release-notes-major-copy { padding: 32px 34px 24px; }
+    .release-notes-major-copy { height: calc(100dvh - 30px); padding: 32px 34px 24px; }
+    .release-notes-major-copy > .release-notes-actions { padding-right: 0; }
     .release-notes-features { padding-right: 0; }
     .release-notes-major-art { min-height: 560px; }
     .release-notes-major-art > img { inset: 0 4% 48px; width: 92%; height: calc(100% - 48px); }
@@ -108,7 +111,7 @@ body.release-notes-open { overflow: hidden; }
     .release-notes-overlay { padding: 7px; }
     .release-notes-dialog { width: calc(100vw - 14px); height: calc(100dvh - 14px); border-radius: 13px; }
     .release-notes-close { position: fixed; top: 18px; right: 18px; }
-    .release-notes-major-copy { padding: 25px 18px 20px; }
+    .release-notes-major-copy { height: calc(100dvh - 16px); padding: 25px 18px 20px; }
     .release-notes-brand { font-size: 16px; }
     .release-notes-brand img { width: 40px; height: 40px; }
     .release-notes-version { margin-top: 11px; font-size: 11px; }
