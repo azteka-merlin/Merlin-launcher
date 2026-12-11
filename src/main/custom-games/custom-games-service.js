@@ -49,6 +49,13 @@ function requiredFreeBytes(archiveSize, partialSize = 0, packageType = 'zip') {
     return Math.max(0, size - Number(partialSize)) + size + INSTALL_SAFETY_BYTES;
 }
 
+function allocatedFileBytes(stat) {
+    // A range download has its final logical size from truncate(), but a sparse
+    // file may still need disk space for unfinished ranges.
+    return Number.isFinite(stat.blocks) && stat.blocks >= 0
+        ? Math.min(stat.size, stat.blocks * 512) : stat.size;
+}
+
 function runPowerShell(command, timeout = 15000) {
     return new Promise((resolve, reject) => execFile('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', command],
         { windowsHide: true, timeout, maxBuffer: 64 * 1024 }, (error, output) => {
@@ -254,21 +261,45 @@ function createCustomGamesService({ app, axios, authSession, apiBaseUrl, shell, 
     }
 
     function resumableItem(item, letter) {
+        return pendingDownload(item, letter)?.item || { ...item };
+    }
+
+    function pendingDownload(item, letter) {
+        if (!/^[a-z0-9-]{8,80}$/i.test(item.id)) return null;
         const gamesRoot = path.join(driveRoot(letter), 'Merlin-games');
         const downloads = path.join(gamesRoot, '.merlin-downloads');
-        const zip = loadJson(path.join(downloads, `${item.id}.json`), null);
-        if (zip?.id === item.id && typeof zip.archiveKey === 'string' && validArchiveSize(zip.size) &&
-            fs.existsSync(path.join(downloads, `${item.id}.zip.part`))) {
-            return { ...item, ...zip.snapshot, id: item.id, archiveKey: zip.archiveKey, archiveSize: zip.size, packageType: 'zip' };
+        const regularFile = file => {
+            try { const stat = fs.lstatSync(file); return stat.isFile() && !stat.isSymbolicLink(); }
+            catch { return false; }
+        };
+        // Older checkpoints predate source tagging; keep their existing resume contract.
+        const sameSource = state => !state.source || state.source === source;
+        const zipPath = path.join(downloads, `${item.id}.json`);
+        const folderPath = path.join(downloads, `${item.id}.folder.json`);
+        const hasZip = regularFile(zipPath);
+        const hasFolder = regularFile(folderPath);
+        if (!hasZip && !hasFolder) return null;
+        try { assertRealDirectory(gamesRoot); assertRealDirectory(downloads); }
+        catch { return null; }
+        const zip = hasZip ? loadJson(zipPath, null) : null;
+        if (zip?.id === item.id &&
+            typeof zip.archiveKey === 'string' && validArchiveSize(zip.size) && Array.isArray(zip.completed) &&
+            zip.completed.length === Math.ceil(zip.size / CHUNK_SIZE) && sameSource(zip) &&
+            regularFile(path.join(downloads, `${item.id}.zip.part`))) {
+            const resumed = { ...item, ...zip.snapshot, id: item.id, archiveKey: zip.archiveKey, archiveSize: zip.size, packageType: 'zip' };
+            return { item: resumed, drive: letter, path: installPath(letter, resumed.installName) };
         }
-        const folder = loadJson(path.join(downloads, `${item.id}.folder.json`), null);
-        if (folder?.id === item.id && typeof folder.packageKey === 'string' && Number.isSafeInteger(folder.totalBytes) &&
-            folder.totalBytes > 0 &&
-            fs.existsSync(path.join(gamesRoot, `.merlin-installing-${item.id}`))) {
-            return { ...item, ...folder.snapshot, id: item.id, archiveKey: folder.packageKey,
+        const folder = hasFolder ? loadJson(folderPath, null) : null;
+        if (folder?.id === item.id &&
+            typeof folder.packageKey === 'string' && Number.isSafeInteger(folder.totalBytes) && folder.totalBytes > 0 &&
+            Array.isArray(folder.files) && sameSource(folder)) {
+            try { assertRealDirectory(path.join(gamesRoot, `.merlin-installing-${item.id}`)); }
+            catch { return null; }
+            const resumed = { ...item, ...folder.snapshot, id: item.id, archiveKey: folder.packageKey,
                 archiveSize: folder.totalBytes, packageType: 'folder' };
+            return { item: resumed, drive: letter, path: installPath(letter, resumed.installName) };
         }
-        return { ...item };
+        return null;
     }
 
     async function loadIntegrityManifest(id, archiveKey, root, signal, operation = null) {
@@ -313,16 +344,24 @@ function createCustomGamesService({ app, axios, authSession, apiBaseUrl, shell, 
         const item = gameId ? catalog.find(game => game.id === gameId) : null;
         const describe = (letter, root) => {
             const stats = fs.statfsSync(root);
+            const pending = item && pendingDownload(item, letter);
+            const packageItem = pending?.item || item;
             const partial = item && path.join(root, 'Merlin-games', '.merlin-downloads', `${item.id}.zip.part`);
             let partialSize = 0;
             if (partial) {
-                try { const file = fs.statSync(partial); if (file.isFile()) partialSize = file.size; }
+                try { const file = fs.lstatSync(partial); if (file.isFile() && !file.isSymbolicLink()) partialSize = allocatedFileBytes(file); }
                 catch { /* This game has no partial download on this drive. */ }
             }
             return {
                 letter, path: path.join(root, 'Merlin-games'),
                 freeBytes: Number(stats.bavail) * Number(stats.bsize),
-                requiredFreeBytes: item ? requiredFreeBytes(item.archiveSize, partialSize, item.packageType) : null,
+                // Folder checkpoints need the existing manifest/hash validation to
+                // determine reusable bytes. Never reject them using the full size.
+                spaceCheckPending: pending?.item.packageType === 'folder',
+                resume: pending ? { id: item.id, drive: letter, path: pending.path,
+                    ...packageSnapshot(pending.item) } : null,
+                requiredFreeBytes: packageItem ? pending?.item.packageType === 'folder' ? 0
+                    : requiredFreeBytes(packageItem.archiveSize, partialSize, packageItem.packageType) : null,
             };
         };
         if (testDriveRoot) return [describe('X', testDriveRoot('X'))];
@@ -405,6 +444,7 @@ function createCustomGamesService({ app, axios, authSession, apiBaseUrl, shell, 
 
     function listCached(offline) {
         const drives = listDrives();
+        const pendingDownloads = [];
         const merged = [...catalog];
         for (const [id, record] of Object.entries(registry)) {
             if (merged.some(item => item.id === id)) continue;
@@ -418,6 +458,15 @@ function createCustomGamesService({ app, axios, authSession, apiBaseUrl, shell, 
         }
         return { success: true, games: merged.map(item => {
             const found = installed(item, drives);
+            if (!found && item.archiveKey && active?.item.id !== item.id) {
+                for (const drive of drives) {
+                    try {
+                        const pending = pendingDownload(item, drive.letter);
+                        if (pending) pendingDownloads.push({ id: item.id, drive: drive.letter, path: pending.path,
+                            ...packageSnapshot(pending.item) });
+                    } catch { /* A disconnected drive must not hide the catalog. */ }
+                }
+            }
             const marker = found && loadJson(path.join(found.path, MARKER), null);
             return { ...item, installed: found,
                 updateAvailable: Boolean(found && marker?.archiveKey && item.archiveKey && marker.archiveKey !== item.archiveKey),
@@ -426,7 +475,7 @@ function createCustomGamesService({ app, axios, authSession, apiBaseUrl, shell, 
                 // so an old local registry entry (including null) cannot hide the Play action.
                 executablePath: item.executablePath || (found ? registry[item.id]?.executablePath || marker?.executablePath : null) || null };
         }),
-            drives, offline, operation: active?.snapshot ? { ...active.snapshot } : null };
+            drives, offline, pendingDownloads, operation: active?.snapshot ? { ...active.snapshot } : null };
     }
 
     async function list() {
@@ -520,6 +569,10 @@ function createCustomGamesService({ app, axios, authSession, apiBaseUrl, shell, 
             const names = await fs.promises.readdir(downloads);
             for (const name of names) {
                 const match = /^([a-z0-9-]{8,80})\.zip\.part$/i.exec(name);
+                const candidateId = match?.[1] || /^([a-z0-9-]{8,80})(?:\.folder)?\.json$/i.exec(name)?.[1];
+                // Finishing one game must not delete another interrupted download,
+                // including one belonging to a different API environment.
+                if (candidateId && retainedCheckpoint(gamesRoot, candidateId)) continue;
                 if (match) {
                     const partial = path.join(downloads, name);
                     const partialStat = await fs.promises.lstat(partial).catch(() => null);
@@ -548,6 +601,8 @@ function createCustomGamesService({ app, axios, authSession, apiBaseUrl, shell, 
             if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) return;
             for (const name of await fs.promises.readdir(gamesRoot)) {
                 if (!/^\.merlin-installing-[a-z0-9-]{8,80}(?:-[a-f0-9-]{36})?$/i.test(name)) continue;
+                const id = name.slice('.merlin-installing-'.length);
+                if (retainedCheckpoint(gamesRoot, id)) continue;
                 const staging = path.join(gamesRoot, name);
                 const stat = await fs.promises.lstat(staging).catch(() => null);
                 if (stat?.isDirectory() && !stat.isSymbolicLink() && path.dirname(path.resolve(staging)) === path.resolve(gamesRoot)) {
@@ -570,6 +625,18 @@ function createCustomGamesService({ app, axios, authSession, apiBaseUrl, shell, 
         }));
     }
 
+    function retainedCheckpoint(gamesRoot, id) {
+        const downloads = path.join(gamesRoot, '.merlin-downloads');
+        const zip = loadJson(path.join(downloads, `${id}.json`), null);
+        if (zip?.id === id && typeof zip.archiveKey === 'string' && validArchiveSize(zip.size) &&
+            Array.isArray(zip.completed) && zip.completed.length === Math.ceil(zip.size / CHUNK_SIZE) &&
+            fs.existsSync(path.join(downloads, `${id}.zip.part`))) return true;
+        const folder = loadJson(path.join(downloads, `${id}.folder.json`), null);
+        return folder?.id === id && typeof folder.packageKey === 'string' &&
+            Number.isSafeInteger(folder.totalBytes) && folder.totalBytes > 0 && Array.isArray(folder.files) &&
+            fs.existsSync(path.join(gamesRoot, `.merlin-installing-${id}`));
+    }
+
     async function download(item, letter, operation, onProgress) {
         const gamesRoot = path.join(driveRoot(letter), 'Merlin-games');
         const downloads = path.join(gamesRoot, '.merlin-downloads');
@@ -584,7 +651,9 @@ function createCustomGamesService({ app, axios, authSession, apiBaseUrl, shell, 
         if (!validArchiveSize(total)) throw new Error('invalid_archive_size');
         const statfs = await fs.promises.statfs(gamesRoot);
         const available = Number(statfs.bavail) * Number(statfs.bsize);
-        const partialSize = fs.existsSync(partial) ? fs.statSync(partial).size : 0;
+        const partialStat = fs.existsSync(partial) ? fs.lstatSync(partial) : null;
+        if (partialStat && (!partialStat.isFile() || partialStat.isSymbolicLink())) throw new Error('unsafe_install_path');
+        const partialSize = partialStat ? allocatedFileBytes(partialStat) : 0;
         if (available < Math.max(0, total - partialSize) + total + INSTALL_SAFETY_BYTES) {
             throw new Error('disk_space');
         }
@@ -592,7 +661,7 @@ function createCustomGamesService({ app, axios, authSession, apiBaseUrl, shell, 
         let state = loadJson(stateFile, null);
         if (!state || state.id !== item.id || state.archiveKey !== item.archiveKey || state.size !== total ||
             !Array.isArray(state.completed) || state.completed.length !== count || !fs.existsSync(partial)) {
-            state = { id: item.id, archiveKey: item.archiveKey, size: total, completed: Array(count).fill(false), snapshot: packageSnapshot(item) };
+            state = { id: item.id, source, archiveKey: item.archiveKey, size: total, completed: Array(count).fill(false), snapshot: packageSnapshot(item) };
             await saveJson(stateFile, state);
         }
         if (fs.existsSync(partial) && !fs.lstatSync(partial).isFile()) throw new Error('unsafe_install_path');
@@ -796,13 +865,13 @@ function createCustomGamesService({ app, axios, authSession, apiBaseUrl, shell, 
             }
             await fs.promises.mkdir(staging, { recursive: false });
             assertRealDirectory(staging);
-            state = { id: item.id, packageKey: item.archiveKey, totalBytes: total, snapshot: packageSnapshot(item),
+            state = { id: item.id, source, packageKey: item.archiveKey, totalBytes: total, snapshot: packageSnapshot(item),
                 files: normalizedFiles.map(({ id, path: relativePath, sizeBytes, etag, sha256 }) =>
                     ({ id, path: relativePath, sizeBytes, etag, sha256 })) };
         } else {
             const stageStat = await fs.promises.lstat(staging).catch(() => null);
             if (!stageStat || !stageStat.isDirectory() || stageStat.isSymbolicLink()) {
-                state = { id: item.id, packageKey: item.archiveKey, totalBytes: total, snapshot: packageSnapshot(item),
+                state = { id: item.id, source, packageKey: item.archiveKey, totalBytes: total, snapshot: packageSnapshot(item),
                     files: normalizedFiles.map(({ id, path: relativePath, sizeBytes, etag, sha256 }) =>
                         ({ id, path: relativePath, sizeBytes, etag, sha256 })) };
                 await fs.promises.mkdir(staging, { recursive: false });

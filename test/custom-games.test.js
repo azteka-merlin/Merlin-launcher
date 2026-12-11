@@ -347,7 +347,9 @@ test('downloads a ZIP into the chosen Merlin-games drive, resumes metadata and e
         const staleStage = path.join(disk, 'Merlin-games', `.merlin-installing-${staleId}-22222222-2222-4222-8222-222222222222`);
         fs.mkdirSync(staleStage);
         fs.writeFileSync(path.join(staleStage, 'partial.txt'), 'stale extraction');
-        assert.equal(service.listDrives(item.id)[0].requiredFreeBytes, requiredFreeBytes(archive.length, 20));
+        const partialStat = fs.statSync(path.join(partialDir, `${item.id}.zip.part`));
+        const allocated = Number.isFinite(partialStat.blocks) ? Math.min(partialStat.size, partialStat.blocks * 512) : partialStat.size;
+        assert.equal(service.listDrives(item.id)[0].requiredFreeBytes, requiredFreeBytes(archive.length, allocated));
         assert.ok(first.games[0].imageUrl.startsWith('https://staging.api-merlin.com/'));
         const result = await service.install(item.id, 'X');
         assert.equal(result.success, true);

@@ -79,6 +79,11 @@ const customGameTranslations = {
         custom_games_operation_failed: 'Não foi possível concluir a operação.',
         custom_games_busy: 'Aguarde o download do outro jogo terminar.',
         custom_games_disk_space: 'Não há espaço suficiente no disco escolhido.',
+        custom_games_resume_notice: 'Download de {name} recuperado no disco {drive}:. O Merlin vai conferir os arquivos e continuar. Você pode cancelar pelo progresso do download.',
+        custom_games_resume_drive: 'Há um download pendente neste disco. Continue aqui para aproveitar os arquivos já baixados.',
+        custom_games_resume_space: 'O espaço restante será conferido após validar os arquivos já baixados.',
+        custom_games_resuming: 'Retomando download',
+        custom_games_resume_action: 'Continuar download',
         custom_games_permission: 'Sem permissão para gravar na pasta Merlin-games desse disco. Execute o Merlin como administrador e tente novamente.',
         custom_games_folder_exists: 'Já existe uma pasta com esse nome nesse disco. Escolha outro disco ou mova a pasta antes de instalar.',
         custom_games_archive_failed: 'Não foi possível extrair o pacote do jogo. Entre em contato com o suporte e informe o código do erro.',
@@ -165,6 +170,11 @@ const customGameTranslations = {
         custom_games_operation_failed: 'Could not complete this action.',
         custom_games_busy: 'Wait for the other game download to finish.',
         custom_games_disk_space: 'Not enough space on the selected drive.',
+        custom_games_resume_notice: 'Recovered download for {name} on drive {drive}:. Merlin will check the files and continue. You can cancel from the download progress.',
+        custom_games_resume_drive: 'This drive has a pending download. Continue here to reuse the downloaded files.',
+        custom_games_resume_space: 'Remaining space will be checked after validating the downloaded files.',
+        custom_games_resuming: 'Resuming download',
+        custom_games_resume_action: 'Continue download',
         custom_games_permission: 'No permission to write to this drive’s Merlin-games folder. Run Merlin as administrator and try again.',
         custom_games_folder_exists: 'A folder with that name already exists on this drive. Choose another drive or move the folder first.',
         custom_games_archive_failed: 'Could not extract the game package. Contact support and include the error code.',
@@ -251,6 +261,11 @@ const customGameTranslations = {
         custom_games_operation_failed: 'No se pudo completar la operación.',
         custom_games_busy: 'Espera a que termine la otra descarga.',
         custom_games_disk_space: 'No hay suficiente espacio en la unidad seleccionada.',
+        custom_games_resume_notice: 'Descarga de {name} recuperada en la unidad {drive}:. Merlin comprobará los archivos y continuará. Puedes cancelar desde el progreso de descarga.',
+        custom_games_resume_drive: 'Esta unidad tiene una descarga pendiente. Continúa aquí para reutilizar los archivos descargados.',
+        custom_games_resume_space: 'El espacio restante se comprobará después de validar los archivos descargados.',
+        custom_games_resuming: 'Reanudando descarga',
+        custom_games_resume_action: 'Continuar descarga',
         custom_games_permission: 'No hay permiso para escribir en la carpeta Merlin-games. Ejecuta Merlin como administrador e inténtalo de nuevo.',
         custom_games_folder_exists: 'Ya existe una carpeta con ese nombre en la unidad. Elige otra unidad o mueve la carpeta.',
         custom_games_archive_failed: 'No se pudo extraer el paquete del juego. Contacta con soporte e indica el código del error.',
@@ -337,6 +352,11 @@ const customGameTranslations = {
         custom_games_operation_failed: 'Impossible de terminer cette opération.',
         custom_games_busy: 'Attendez la fin de l’autre téléchargement.',
         custom_games_disk_space: 'Espace insuffisant sur le disque choisi.',
+        custom_games_resume_notice: 'Téléchargement de {name} récupéré sur le disque {drive}:. Merlin vérifiera les fichiers et continuera. Vous pouvez annuler depuis la progression du téléchargement.',
+        custom_games_resume_drive: 'Ce disque contient un téléchargement en attente. Continuez ici pour réutiliser les fichiers téléchargés.',
+        custom_games_resume_space: 'L’espace restant sera vérifié après validation des fichiers téléchargés.',
+        custom_games_resuming: 'Reprise du téléchargement',
+        custom_games_resume_action: 'Reprendre le téléchargement',
         custom_games_permission: 'Accès refusé au dossier Merlin-games du disque. Lancez Merlin en tant qu’administrateur, puis réessayez.',
         custom_games_folder_exists: 'Un dossier de ce nom existe déjà sur ce disque. Choisissez-en un autre ou déplacez le dossier.',
         custom_games_archive_failed: 'Impossible d’extraire le paquet du jeu. Contactez le support et indiquez le code d’erreur.',
@@ -423,6 +443,11 @@ const customGameTranslations = {
         custom_games_operation_failed: 'Aktion konnte nicht abgeschlossen werden.',
         custom_games_busy: 'Warte, bis der andere Download abgeschlossen ist.',
         custom_games_disk_space: 'Nicht genug Speicherplatz auf dem gewählten Laufwerk.',
+        custom_games_resume_notice: 'Download von {name} auf Laufwerk {drive}: wiederhergestellt. Merlin prüft die Dateien und setzt den Download fort. Du kannst ihn über den Downloadfortschritt abbrechen.',
+        custom_games_resume_drive: 'Auf diesem Laufwerk liegt ein ausstehender Download. Setze ihn hier fort, um heruntergeladene Dateien weiterzuverwenden.',
+        custom_games_resume_space: 'Der verbleibende Speicherplatz wird nach der Prüfung der heruntergeladenen Dateien ermittelt.',
+        custom_games_resuming: 'Download wird fortgesetzt',
+        custom_games_resume_action: 'Download fortsetzen',
         custom_games_permission: 'Keine Schreibberechtigung für den Merlin-games-Ordner. Starte Merlin als Administrator und versuche es erneut.',
         custom_games_folder_exists: 'Ein Ordner mit diesem Namen existiert bereits. Wähle ein anderes Laufwerk oder verschiebe den Ordner.',
         custom_games_archive_failed: 'Das Spielpaket konnte nicht entpackt werden. Kontaktiere den Support und gib den Fehlercode an.',
@@ -459,6 +484,10 @@ document.addEventListener('DOMContentLoaded', () => {
     let closeTarget = null;
     let busy = false;
     let loaded = false;
+    let loadingCatalog = false;
+    let pendingDownloads = [];
+    const attemptedResumes = new Set();
+    let recoveredDownload = null;
     let offline = false;
     let selectingDrive = false;
     let installPending = false;
@@ -477,10 +506,13 @@ document.addEventListener('DOMContentLoaded', () => {
         value.replaceAll(`{${name}}`, replacement), window.merlinI18n.t(key));
     const notify = (message, type = 'info') => window.showNotification?.(message, type);
     const updateGoldAccess = detail => {
+        const previouslyAllowed = hasGoldAccess;
         hasGoldAccess = detail?.authenticated === true && detail?.expired !== true &&
             String(detail?.planTier || '').trim().toLowerCase() === 'ouro';
         el.customGamesBtn.hidden = !hasGoldAccess;
         if (!hasGoldAccess && !el.customGamesView.hidden) window.merlinView.set('home');
+        // Recover on login, including when the user remains on the Home screen.
+        if (hasGoldAccess && !previouslyAllowed) void load();
     };
     const noteFor = game => game.adminNotes?.[window.merlinI18n.current()] || game.adminNote || '';
     const size = bytes => {
@@ -534,12 +566,12 @@ document.addEventListener('DOMContentLoaded', () => {
                     : state.stage === 'preparing' ? 'custom_games_update_preparing' : 'custom_games_update_downloading'
             : integrity && terminal ? state.stage === 'completed' ? 'custom_games_integrity_done'
             : state.stage === 'cancelled' || state.code === 'cancelled' ? 'custom_games_integrity_cancelled' : 'custom_games_integrity_failed'
-            : preparingInstall ? 'custom_games_install_preparing'
+            : preparingInstall ? recoveredDownload?.id === state.id ? 'custom_games_resuming' : 'custom_games_install_preparing'
             : extracting ? 'custom_games_extracting' : verifying ? 'custom_games_verifying' : state.stage === 'completed'
             ? 'custom_games_install_success' : state.stage === 'cancelled' || state.code === 'cancelled'
                 ? 'custom_games_cancelled_title' : state.stage === 'failed'
                     ? 'custom_games_install_failed' : 'custom_games_downloading');
-        const name = state.name || selected.name || '';
+        const name = state.name || selected?.name || '';
         const globalExtraction = extracting && Number(state.extractionTotalBytes) > 0;
         const current = planningFiles ? Number(state.filesChecked) || 0 : applying ? Number(state.files) || 0 : globalExtraction ? Number(state.extractedBytes) || 0
             : extracting || verifying ? Number(state.bytes) || 0 : Number(state.received) || 0;
@@ -811,7 +843,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     async function load(force = false) {
+        if (loadingCatalog) return;
         if (busy && !force && loaded) return;
+        loadingCatalog = true;
         const hasGamesToKeepVisible = games.length > 0;
         el.customGamesRefresh.disabled = true;
         el.customGamesRefresh.classList.toggle('loading', force);
@@ -829,6 +863,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             games = result.games || [];
             drives = result.drives || [];
+            pendingDownloads = result.pendingDownloads || [];
             offline = Boolean(result.offline);
             loaded = true;
             if (result.operation && result.operation.kind !== 'uninstall' && !isTerminal(result.operation) && !progressSnapshot) {
@@ -838,10 +873,20 @@ document.addEventListener('DOMContentLoaded', () => {
             render();
             if (!el.customGamesView.hidden) void refreshRunningGames();
             if (offline) notify(tr('custom_games_offline'));
+            if (hasGoldAccess && !offline && !busy && !installPending && !selectingDrive &&
+                (!result.operation || isTerminal(result.operation)) && el.customGamesInstallModal.hidden) {
+                const pending = pendingDownloads.find(download => !attemptedResumes.has(resumeKey(download)) &&
+                    games.some(game => game.id === download.id && !game.installed));
+                if (pending) {
+                    const game = games.find(game => game.id === pending.id);
+                    void startInstall({ ...game, ...pending }, pending.drive, true);
+                }
+            }
         } catch {
             if (hasGamesToKeepVisible) notify(tr('custom_games_error'), 'error');
             else setState(tr('custom_games_error'));
         } finally {
+            loadingCatalog = false;
             el.customGamesRefresh.disabled = false;
             el.customGamesRefresh.classList.remove('loading');
             el.customGamesRefresh.querySelector('span').textContent = tr('custom_games_refresh');
@@ -915,13 +960,15 @@ document.addEventListener('DOMContentLoaded', () => {
         const drive = drives.find(item => item.letter === selectedDrive);
         const required = Number(drive?.requiredFreeBytes ?? selected.requiredFreeBytes);
         const known = drive && Number.isFinite(drive.freeBytes) && Number.isFinite(required);
-        const enough = known && drive.freeBytes >= required;
+        const enough = known && (drive.spaceCheckPending || drive.freeBytes >= required);
         el.customGamesInstallSpace.classList.toggle('is-error', !enough);
         const spaceMessage = known
             ? tr(enough ? 'custom_games_required_space' : 'custom_games_insufficient_space', { size: size(required) })
             : tr('custom_games_unknown_space');
-        el.customGamesInstallSpace.textContent = known && !enough
+        el.customGamesInstallSpace.textContent = drive?.spaceCheckPending ? tr('custom_games_resume_space') : known && !enough
             ? `${spaceMessage} ${tr('custom_games_required_space', { size: size(required) })}` : spaceMessage;
+        if (drive?.resume) el.customGamesInstallSpace.textContent = `${tr('custom_games_resume_drive')} ${el.customGamesInstallSpace.textContent}`;
+        el.customGamesInstallConfirm.textContent = tr(drive?.resume ? 'custom_games_resume_action' : 'custom_games_install');
         el.customGamesInstallConfirm.disabled = !enough;
         el.customGamesInstallPath.textContent = tr('custom_games_path', {
             path: `${selectedDrive}:\\Merlin-games\\${selected.installName}`,
@@ -968,7 +1015,7 @@ document.addEventListener('DOMContentLoaded', () => {
         drives = availableDrives;
         if (!drives.length) return notify(tr('custom_games_no_drives'), 'error');
         selected = game;
-        selectedDrive = drives.find(drive => drive.letter === 'C')?.letter || drives[0].letter;
+        selectedDrive = drives.find(drive => drive.resume)?.letter || drives.find(drive => drive.letter === 'C')?.letter || drives[0].letter;
         el.customGamesInstallName.textContent = game.name;
         el.customGamesInstallSize.textContent = tr('custom_games_zip_size', { size: size(game.archiveSize) });
         el.customGamesInstallImage.hidden = !game.imageUrl;
@@ -1017,11 +1064,26 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    async function startInstall(item, drive) {
-        if (busy || el.customGamesInstallModal.hidden) return;
+    function resumeKey(download) {
+        return `${download.id}:${download.drive}:${download.archiveKey}`;
+    }
+
+    async function startInstall(item, drive, automatic = false) {
+        if (busy || installPending || !hasGoldAccess || !automatic && el.customGamesInstallModal.hidden) return;
+        const pending = pendingDownloads.find(download => download.id === item.id && download.drive === drive)
+            || drives.find(candidate => candidate.letter === drive)?.resume;
+        recoveredDownload = pending?.id === item.id ? pending : null;
+        if (recoveredDownload) {
+            item = { ...item, ...recoveredDownload };
+            notify(tr('custom_games_resume_notice', { name: item.name, drive }));
+        }
+        // A transfer that fails during this session remains available for manual
+        // retry; catalog refresh must not silently start it again in a loop.
+        attemptedResumes.add(resumeKey({ ...item, drive }));
         installPending = true;
         clearPendingProgress();
-        progressModalDismissed = false;
+        progressModalDismissed = automatic;
+        if (automatic) el.customGamesProgressModal.hidden = true;
         el.customGamesInstallModal.hidden = true;
         cancelRequest = null;
         el.customGamesProgressCancel.disabled = false;
@@ -1219,6 +1281,7 @@ document.addEventListener('DOMContentLoaded', () => {
         else if (current && gridDirty) render();
     });
     window.addEventListener('merlin-entitlement-changed', event => updateGoldAccess(event.detail));
+    window.addEventListener('online', () => { if (hasGoldAccess && !busy) void load(true); });
     window.addEventListener('merlin-language-changed', () => {
         if (el.customGamesView.hidden) gridDirty = true;
         else render();

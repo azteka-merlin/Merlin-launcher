@@ -29,6 +29,7 @@ function renderer(options = {}) {
     const frames = new Map();
     const translations = { ptbr: {}, en: {}, es: {}, fr: {}, de: {} };
     const viewCalls = [];
+    const notifications = [];
     const intervals = new Map();
     let nextFrame = 0;
     let nextInterval = 0;
@@ -51,6 +52,7 @@ function renderer(options = {}) {
                 { id: 'one', name: 'Game One', archiveSize: 100, imageUrl: 'image-1.png' },
                 { id: 'two', name: 'Game Two', archiveSize: 100, imageUrl: 'image-2.png' },
             ], drives: [] }; },
+            async refresh() { return options.list ? options.list() : { success: true, games: [], drives: [] }; },
             async drives(id) { return options.drives(id); },
             async install(id, drive) { return options.install(id, drive); },
             async cancel() { return options.cancel(); },
@@ -62,6 +64,7 @@ function renderer(options = {}) {
             async closeGame(id) { return options.closeGame ? options.closeGame(id) : { success: true }; },
         } },
         merlinI18n: { t: key => translations[language][key], current: () => language },
+        showNotification: (...args) => notifications.push(args),
         merlinView: { set(view) { viewCalls.push(view); } },
         addEventListener(name, handler) { events.set(name, handler); },
         requestAnimationFrame(callback) { frames.set(++nextFrame, callback); return nextFrame; },
@@ -73,7 +76,7 @@ function renderer(options = {}) {
     events.get('document:DOMContentLoaded')();
     get('customGamesView').hidden = true;
     get('customGamesInstallModal').hidden = true;
-    return { get, events, frames, intervals, translations, viewCalls,
+    return { get, events, frames, intervals, translations, viewCalls, notifications,
         progress: state => progressListener(state),
         flush() { const callbacks = [...frames.values()]; frames.clear(); callbacks.forEach(callback => callback()); },
         imageCreates: () => imageCreates,
@@ -92,6 +95,99 @@ function renderer(options = {}) {
 const MiB = 1024 ** 2;
 const downloading = overrides => ({ id: 'one', name: 'Game One', stage: 'downloading',
     received: 20 * MiB, total: 100 * MiB, speedBytesPerSecond: MiB, etaSeconds: 80, ...overrides });
+
+test('login automatically recovers a pending download on its original drive without opening the catalog', async () => {
+    const calls = [];
+    let finish;
+    const pending = { id: 'one', name: 'Game One', drive: 'Z', archiveKey: 'old-package', archiveSize: 100 };
+    const ui = renderer({
+        list: async () => ({ success: true, games: [{ ...pending, archiveKey: 'new-package' }], pendingDownloads: [pending] }),
+        install: (id, drive) => { calls.push({ id, drive }); return new Promise(resolve => { finish = resolve; }); },
+        cancel: async () => { finish({ success: false, code: 'cancelled' }); return { success: true }; },
+    });
+    ui.entitlement({ authenticated: true, expired: false, planTier: 'ouro' });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(JSON.stringify(calls), JSON.stringify([{ id: 'one', drive: 'Z' }]));
+    assert.equal(ui.get('customGamesView').hidden, true);
+    assert.equal(ui.get('customGamesProgressModal').hidden, true);
+    assert.equal(ui.get('customGamesDownloadWidget').hidden, false);
+    assert.equal(ui.get('customGamesWidgetTitle').textContent, 'Retomando download');
+    assert.match(ui.notifications[0][0], /Game One.*Z:/);
+    ui.entitlement({ authenticated: true, expired: false, planTier: 'ouro' });
+    ui.get('customGamesWidgetOpen').click();
+    await ui.get('customGamesProgressCancel').click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(ui.get('customGamesProgressTitle').textContent, 'Download cancelado');
+    assert.equal(calls.length, 1, 'a stale catalog or another entitlement event must not restart a canceled download');
+});
+
+test('manual recovery selects the saved drive and defers folder space checking to the installer', async () => {
+    const pending = { id: 'one', drive: 'Z', name: 'Game One', archiveKey: 'old-package', archiveSize: 200 * MiB };
+    const calls = [];
+    const ui = renderer({
+        list: async () => ({ success: true, games: [{ ...pending, installName: 'Game One' }], pendingDownloads: calls.length ? [pending] : [] }),
+        drives: async () => [
+            { letter: 'C', freeBytes: MiB, requiredFreeBytes: 200 * MiB },
+            { letter: 'Z', freeBytes: 60 * MiB, requiredFreeBytes: 0, resume: pending, spaceCheckPending: true },
+        ],
+        install: async (id, drive) => { calls.push({ id, drive }); return { success: false, code: 'disk_space' }; },
+    });
+    await ui.open();
+    assert.equal(calls.length, 0);
+    await ui.get('customGamesGrid').children[0].children[3].children[0].click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.match(ui.get('customGamesInstallPath').textContent, /Z:/);
+    assert.match(ui.get('customGamesInstallSpace').textContent, /download pendente.*espaço restante/i);
+    assert.equal(ui.get('customGamesInstallConfirm').disabled, false);
+    await ui.get('customGamesInstallConfirm').click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls[0].drive, 'Z');
+    assert.equal(calls.length, 1, 'failed resume is not retried in a loop');
+    assert.match(ui.get('customGamesProgressDetail').textContent, /espaço suficiente/);
+});
+
+test('recovery messages exist in all supported languages', () => {
+    const ui = renderer();
+    for (const language of ['ptbr', 'en', 'es', 'fr', 'de']) {
+        for (const key of ['custom_games_resume_notice', 'custom_games_resume_drive', 'custom_games_resume_space', 'custom_games_resuming', 'custom_games_resume_action']) {
+            assert.ok(ui.translations[language][key], `${language}: ${key}`);
+        }
+    }
+});
+
+test('offline startup waits for a connection before recovering and does not require opening the catalog', async () => {
+    let offline = true;
+    const calls = [];
+    const pending = { id: 'one', name: 'Game One', drive: 'D', archiveKey: 'old-package', archiveSize: 100 };
+    const ui = renderer({ list: async () => ({ success: true, offline, games: [pending], pendingDownloads: [pending] }),
+        install: (id, drive) => { calls.push({ id, drive }); return new Promise(() => {}); } });
+    ui.entitlement({ authenticated: false });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls.length, 0);
+    ui.entitlement({ authenticated: true, expired: false, planTier: 'ouro' });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls.length, 0);
+    offline = false;
+    ui.events.get('online')();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].drive, 'D');
+});
+
+test('a new manual download that fails is not immediately restarted by catalog refresh', async () => {
+    const calls = [];
+    const game = { id: 'one', name: 'Game One', installName: 'Game One', archiveKey: 'package', archiveSize: 100 };
+    const ui = renderer({
+        list: async () => ({ success: true, games: [game], pendingDownloads: calls.length ? [{ ...game, drive: 'C' }] : [] }),
+        drives: async () => [{ letter: 'C', freeBytes: MiB, requiredFreeBytes: 100 }],
+        install: async (id, drive) => { calls.push({ id, drive }); return { success: false, code: 'download_stalled' }; },
+    });
+    await ui.open();
+    await ui.get('customGamesGrid').children[0].children[3].children[0].click();
+    ui.get('customGamesInstallConfirm').click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls.length, 1);
+});
 
 test('installed filter combines with search and exposes a reversible pressed state', async () => {
     const ui = renderer({ list: async () => ({ success: true, games: [
