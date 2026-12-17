@@ -145,14 +145,14 @@ execFileSync('cmake', configureArgs, {
     env: { ...process.env }
 });
 const nativeBuildArgs = ['--build', nativeBuildDir, '--config', 'Release'];
-if (!rebuildAllDlls) nativeBuildArgs.push('--target', 'OpenSteamTool');
+if (!rebuildAllDlls) nativeBuildArgs.push('--target', 'OpenSteamTool', 'dwmapi');
 execFileSync('cmake', nativeBuildArgs, {
     cwd: nativeProjectDir,
     stdio: 'inherit',
     env: { ...process.env }
 });
 
-const nativeDlls = rebuildAllDlls ? requiredDlls.slice(0, -1) : ['OpenSteamTool.dll'];
+const nativeDlls = rebuildAllDlls ? requiredDlls.slice(0, -1) : ['OpenSteamTool.dll', 'dwmapi.dll'];
 for (const dll of nativeDlls) {
     const output = path.join(nativeReleaseDir, dll);
     if (!fs.existsSync(output)) {
@@ -174,7 +174,7 @@ if (rebuildAllDlls) {
         fs.copyFileSync(helperOutput, path.join(appDllDir, helperDll));
     }
 }
-console.log(`${rebuildAllDlls ? 'All native DLLs' : 'OpenSteamTool.dll'} copied to ${appDllDir}`);
+console.log(`${rebuildAllDlls ? 'All native DLLs' : 'OpenSteamTool.dll and dwmapi.dll'} copied to ${appDllDir}`);
 
 const dllsOnly = process.argv.includes('--opensteamtool-only') || process.argv.includes('--lumacore-only');
 

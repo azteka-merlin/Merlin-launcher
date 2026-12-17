@@ -17,7 +17,8 @@ namespace RemoteToml {
         std::string cachePath; // exact TOML path for this DLL hash, if known
     };
 
-    // Fetch remote TOML first, then fall back to the exact local cache entry.
+    // Return a valid exact-hash cache immediately and refresh it in the background.
+    // A cold cache still tries mirrors and the Merlin local generator.
     Result Fetch(const Request& request);
 
 } // namespace RemoteToml

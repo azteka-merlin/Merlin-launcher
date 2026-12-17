@@ -55,6 +55,20 @@ Na aba Configuracoes > Manutencao, **Copiar e salvar log de erros** exporta some
 
 ## Geracao local no Launcher
 
+O runtime usa primeiro um TOML valido do cache para o SHA-256 exato da DLL instalada. Havendo cache, a inicializacao recebe seu conteudo sem esperar a rede; uma atualizacao em segundo plano consulta jsDelivr, git.lua.tools e GitHub, nessa ordem. Atualizacoes simultaneas do mesmo arquivo sao agrupadas. A DLL permanece carregada enquanto a thread trabalha, e a gravacao usa arquivo temporario e substituicao atomica: resposta invalida ou falha de rede nao remove o cache anterior. Sem cache valido, continuam as consultas remotas e a geracao local abaixo. A atualizacao do cache vale para o proximo carregamento; nao troca hooks em uso.
+
+O proxy `dwmapi.dll` mantem os 103 exports/ordinais anteriores, mas resolve as funcoes na DLL real de System32 em vez de encaminhar para seu proprio nome. O build padrao recompila tanto esse proxy quanto `OpenSteamTool.dll`. Appinfo vazio ou sem nenhum manifest utilizavel preserva a configuracao anterior e solicita reavaliacao na thread de UI da Steam, com ate oito tentativas por jogo, intervalo minimo de tres segundos e ate 32 jogos por rodada. Dados validos ou remocao/reinclusao do jogo reiniciam esse controle.
+
+Validacao nativa isolada (sem abrir ou modificar a Steam):
+
+```powershell
+cmake -S OpenSteamTool -B OpenSteamTool/build -DBUILD_TESTING=ON
+cmake --build OpenSteamTool/build --config Release --target OpenSteamTool MerlinDepotRecoveryTests MerlinRemoteTomlTests MerlinDwmProxyTests OpenSteamToolSourceTicketTests OpenSteamToolAchievementResponseTests
+ctest --test-dir OpenSteamTool/build -C Release --output-on-failure
+```
+
+Os testes cobrem encaminhamento real para System32, ausencia de PE forwarders, argumentos na pilha, concorrencia, cache com rede bloqueada, separacao por hash, falhas dos mirrors, gerador local e limites da recuperacao. Eles nao substituem um teste funcional com a Steam beta instalada.
+
 Quando o TOML remoto nao esta disponivel, o `merlin-helper.dll` tenta gerar o metadata a partir das DLLs da Steam instaladas. Assinaturas com varios resultados so sao desambiguadas por RVA conhecido para o SHA-256 exato da DLL; um RVA de outra versao nunca e reaproveitado automaticamente. Para o `steamclient64.dll` com SHA-256 `caba4826aa3501039d095aee1843a6bfb270fb43a3ab4455b2d6733223579fee`, `CUtlMemoryGrow` usa o RVA confirmado `0xE8400`. A geracao foi testada com essa DLL e produziu as 26 entradas do TOML de `pattern/steamclient`.
 
 O `steamui.dll` e gerado separadamente. Para o SHA-256 `cb387adefbbac64a3c1490d4275d00daf3a1e0219b4580726ef7681db7429278`, o TOML local existente confirmou a nova assinatura e o RVA de `GetTopManager` (`0x611D80`) e o RVA de `RepeatedFieldUint32_Add` (`0x6D8340`). Esses valores tambem ficam restritos ao hash exato; outra versao precisa ser resolvida e validada novamente. A geracao com essa DLL foi testada e produziu as 10 entradas de `pattern/steamui`.

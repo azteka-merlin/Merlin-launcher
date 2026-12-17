@@ -10,15 +10,30 @@
 #include <fstream>
 #include <string_view>
 #include <vector>
+#include <atomic>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <unordered_set>
+#include <windows.h>
+#include <toml++/toml.hpp>
+#ifdef MERLIN_METADATA_TESTS
+#include <thread>
+#include <stdexcept>
+#endif
 
 namespace RemoteToml {
 
 namespace {
+    constexpr std::size_t MaxMetadataBytes = 256 * 1024;
     constexpr const char* kDefaultTemplates[] = {
-        "https://raw.githubusercontent.com/madoiscool/steam-monitor/{channel}/{component}/{sha256}.toml",
         "https://cdn.jsdelivr.net/gh/madoiscool/steam-monitor@{channel}/{component}/{sha256}.toml",
         "https://git.lua.tools/luatools/steam-monitor/raw/branch/{channel}/{component}/{sha256}.toml",
+        "https://raw.githubusercontent.com/madoiscool/steam-monitor/{channel}/{component}/{sha256}.toml",
     };
+    std::mutex refreshMutex;
+    std::unordered_set<std::string> activeRefreshes;
+    std::atomic<unsigned> nextTemp{0};
 
     static bool HasPlaceholder(std::string_view text, std::string_view placeholder)
     {
@@ -67,129 +82,155 @@ namespace {
 
         return { remoteUrlTemplate };
     }
+    static bool ValidMetadata(const std::string& body) {
+        if (body.empty() || body.size() > MaxMetadataBytes) return false;
+        try {
+            const auto table = toml::parse(body);
+            // Both pattern and IPC formats contain tables of function metadata.
+            for (const auto& [key, value] : table) if (value.is_table()) return true;
+        } catch (const toml::parse_error&) { }
+        return false;
+    }
+
+    static std::optional<std::string> ReadCache(const std::filesystem::path& path) {
+        std::error_code ec;
+        const auto size = std::filesystem::file_size(path, ec);
+        if (ec || !size || size > MaxMetadataBytes) return std::nullopt;
+        std::ifstream file(path, std::ios::binary);
+        std::string body(static_cast<std::size_t>(size), '\0');
+        if (!file.read(body.data(), static_cast<std::streamsize>(size)) || !ValidMetadata(body)) return std::nullopt;
+        return body;
+    }
+
+    static void WriteCache(const std::filesystem::path& path, const std::string& body) {
+        const auto temporary = std::filesystem::path(path.wstring() + L"." +
+            std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(nextTemp++) + L".tmp");
+        {
+            std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
+            if (!file || !file.write(body.data(), static_cast<std::streamsize>(body.size())) || !file.flush()) {
+                file.close();
+                std::error_code ec; std::filesystem::remove(temporary, ec);
+                LOG_WARN("RemoteToml: unable to write temporary cache");
+                return;
+            }
+        }
+        // Readers see the old complete file or the new complete file. A failed
+        // write/rename never truncates usable compatibility metadata.
+        if (!MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            std::error_code ec; std::filesystem::remove(temporary, ec);
+            LOG_WARN("RemoteToml: unable to replace cache atomically");
+        }
+    }
+
+    static std::vector<std::string> Urls(const Request& request, const std::string& sha) {
+        auto urls = BuildUrlTemplates();
+        for (auto& url : urls) url = ExpandTemplate(url, request, sha);
+        return urls;
+    }
+
+    static OSTPlatform::Http::Result Download(const std::vector<std::string>& urls,
+                                              const std::filesystem::path& cachePath) {
+        OSTPlatform::Http::Result last;
+        for (const auto& url : urls) {
+            last = OSTPlatform::Http::Execute(L"GET", url.c_str(), nullptr, 0, nullptr,
+                2500, 2500, 5000, 5000, static_cast<uint32_t>(MaxMetadataBytes));
+            if (last.ok && last.status == 200 && ValidMetadata(last.body)) {
+                WriteCache(cachePath, last.body);
+                return last;
+            }
+            LOG_WARN("RemoteToml: mirror failed or returned invalid metadata (HTTP {})", last.status);
+        }
+        last.ok = false;
+        return last;
+    }
+
+    struct RefreshTask {
+        std::vector<std::string> urls;
+        std::filesystem::path cache;
+        std::string key;
+        HMODULE module;
+    };
+
+    static void FinishRefresh(const std::string& key) {
+        std::lock_guard lock(refreshMutex);
+        activeRefreshes.erase(key);
+    }
+
+    static DWORD WINAPI RefreshWorker(void* context) {
+        HMODULE module;
+        {
+            std::unique_ptr<RefreshTask> task(static_cast<RefreshTask*>(context));
+            module = task->module;
+            try { Download(task->urls, task->cache); }
+            catch (...) { LOG_WARN("RemoteToml: background refresh failed; keeping cached metadata"); }
+            FinishRefresh(task->key);
+        }
+        // Keep this DLL mapped until the worker has destroyed every C++ object.
+        // No joining network threads from DllMain and no execution after unload.
+        FreeLibraryAndExitThread(module, 0);
+    }
+
+    static void Refresh(std::vector<std::string> urls, const std::filesystem::path& path) {
+        if (urls.empty()) return;
+        const auto key = path.string();
+        {
+            std::lock_guard lock(refreshMutex);
+            if (!activeRefreshes.insert(key).second) return;
+        }
+        HMODULE module = nullptr;
+        if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                reinterpret_cast<LPCWSTR>(&RefreshWorker), &module)) {
+            FinishRefresh(key); return;
+        }
+        RefreshTask* task = nullptr;
+        try { task = new RefreshTask{std::move(urls), path, key, module}; }
+        catch (...) { FinishRefresh(key); FreeLibrary(module); return; }
+        HANDLE thread = CreateThread(nullptr, 0, RefreshWorker, task, 0, nullptr);
+        if (thread) CloseHandle(thread);
+        else { delete task; FinishRefresh(key); FreeLibrary(module); }
+    }
 } // namespace
 
-Result Fetch(const Request& request)
-{
+Result Fetch(const Request& request) {
     namespace fs = std::filesystem;
     Result out;
-
-    // 1. SHA-256 of the DLL.
-    const auto hashStart = std::chrono::steady_clock::now();
     out.sha256 = SteamDiagnostics::Sha256Of(request.dllPath);
-    const auto hashMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now() - hashStart).count();
+    if (out.sha256.empty()) return out;
+    const fs::path cachePath = fs::path(request.dllPath).parent_path() / "opensteamtool" /
+        request.channel / request.component / (out.sha256 + ".toml");
+    out.cachePath = cachePath.string();
+    std::error_code ec;
+    fs::create_directories(cachePath.parent_path(), ec);
+    if (ec) LOG_WARN("RemoteToml: cache directory could not be created");
 
-    if (out.sha256.empty()) {
-        LOG_WARN("RemoteToml({}/{}): Sha256OfFile failed for {} ({} ms)",
-                 request.channel, request.component, request.dllPath, hashMs);
-        return out;
-    }
-    LOG_INFO("RemoteToml({}/{}): sha256 = {} ({} ms)",
-             request.channel, request.component, out.sha256, hashMs);
-
-    // 2. Cache path & dir.
-    fs::path steamRoot = fs::path(request.dllPath).parent_path();
-    fs::path cacheDir  = steamRoot / "opensteamtool" / request.channel / request.component;
-    fs::path cachePath = cacheDir / (out.sha256 + ".toml");
-    const std::string cachePathText = cachePath.string();
-    out.cachePath = cachePathText;
-
-    std::error_code mkdirEc;
-    fs::create_directories(cacheDir, mkdirEc);
-    if (mkdirEc) {
-        LOG_WARN("RemoteToml({}/{}): could not create cache dir {} ({})",
-                 request.channel, request.component, cacheDir.string(), mkdirEc.message());
-    }
-
-    // 3. Try each remote mirror, including after a 404.
-    const std::vector<std::string> urlTemplates = BuildUrlTemplates();
-    OSTPlatform::Http::Result http;
-    std::string lastUrl;
-
-    for (size_t i = 0; i < urlTemplates.size(); ++i) {
-        lastUrl = ExpandTemplate(urlTemplates[i], request, out.sha256);
-        LOG_INFO("RemoteToml({}/{}): downloading {}",
-                 request.channel, request.component, lastUrl);
-
-        http = OSTPlatform::Http::Execute(L"GET", lastUrl.c_str(),
-                                          nullptr, 0, nullptr);
-
-        if (http.ok && http.status == 200) break;
-
-        if (http.ok && http.status == 404) {
-            LOG_WARN("RemoteToml({}/{}): mirror has no such file (HTTP 404): {}",
-                     request.channel, request.component, lastUrl);
-        } else if (i + 1 < urlTemplates.size()) {
-            LOG_WARN("RemoteToml({}/{}): mirror failed ({} ok={} HTTP={}), falling back",
-                     request.channel, request.component, lastUrl, http.ok, http.status);
-        }
-    }
-
-    // 4. Remote OK → write cache, return body.
-    if (http.ok && http.status == 200 && !http.body.empty()) {
-        std::ofstream ofs(cachePath, std::ios::binary);
-        if (ofs) {
-            ofs.write(http.body.data(),
-                      static_cast<std::streamsize>(http.body.size()));
-            LOG_INFO("RemoteToml({}/{}): cached to {}",
-                     request.channel, request.component, cachePathText);
-        } else {
-            LOG_WARN("RemoteToml({}/{}): could not open {} for writing",
-                     request.channel, request.component, cachePathText);
-        }
-        out.body = std::move(http.body);
+    if (auto body = ReadCache(cachePath)) {
         out.ok = true;
+        out.fromCache = true;
+        out.body = std::move(*body);
+        Refresh(Urls(request, out.sha256), cachePath);
         return out;
     }
 
-    // 5. Remote failed → fall back to whatever is cached for this exact SHA.
-    if (fs::exists(cachePath)) {
-        LOG_WARN("RemoteToml({}/{}): remote failed (last URL {} HTTP {}); "
-                 "falling back to local cache {}",
-                 request.channel, request.component,
-                 lastUrl.empty() ? "<none>" : lastUrl, http.status, cachePathText);
+    const auto remote = Download(Urls(request, out.sha256), cachePath);
+    if (remote.ok) { out.ok = true; out.body = remote.body; return out; }
 
-        std::ifstream ifs(cachePath, std::ios::binary);
-        if (ifs) {
-            std::string buf((std::istreambuf_iterator<char>(ifs)),
-                             std::istreambuf_iterator<char>());
-            if (!buf.empty()) {
-                out.body = std::move(buf);
-                out.ok = true;
-                out.fromCache = true;
-                return out;
-            }
-            LOG_WARN("RemoteToml({}/{}): cache file empty: {}",
-                     request.channel, request.component, cachePathText);
-        } else {
-            LOG_WARN("RemoteToml({}/{}): could not open cache file: {}",
-                     request.channel, request.component, cachePathText);
+    // Preserve Merlin's local signature/IPC generation when neither cache nor
+    // mirrors can supply metadata for this exact installed Steam DLL hash.
+    if (MerlinLocalFallback::TryGenerate(request)) {
+        if (auto body = ReadCache(cachePath)) {
+            out.ok = true; out.fromCache = true; out.body = std::move(*body);
         }
     }
-
-    // 6. Total failure — caller records diagnostics and enters degraded mode.
-    if (MerlinLocalFallback::TryGenerate(request) && fs::exists(cachePath)) {
-        LOG_INFO("RemoteToml({}/{}): Merlin local fallback generated {}",
-                 request.channel, request.component, cachePathText);
-
-        std::ifstream ifs(cachePath, std::ios::binary);
-        if (ifs) {
-            std::string buf((std::istreambuf_iterator<char>(ifs)),
-                             std::istreambuf_iterator<char>());
-            if (!buf.empty()) {
-                out.body = std::move(buf);
-                out.ok = true;
-                out.fromCache = true;
-                return out;
-            }
-        }
-    }
-
-    LOG_WARN("RemoteToml({}/{}): no source available (last URL: {} HTTP {})",
-             request.channel, request.component,
-             lastUrl.empty() ? "<none>" : lastUrl, http.status);
     return out;
 }
 
+#ifdef MERLIN_METADATA_TESTS
+void WaitForRefreshesForTesting() {
+    for (unsigned i = 0; i < 500; ++i) {
+        { std::lock_guard lock(refreshMutex); if (activeRefreshes.empty()) return; }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    throw std::runtime_error("metadata refresh did not finish");
+}
+#endif
 } // namespace RemoteToml

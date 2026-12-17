@@ -4,6 +4,7 @@
 #include "dllmain.h"
 #include "steam_messages.pb.h"
 #include "Utils/HookSupport/VehCommon.h"
+#include "Utils/SteamMetadata/DepotRecovery.h"
 #include <mutex>
 #include <unordered_map>
 #include <unordered_set>
@@ -11,6 +12,7 @@
 
 namespace
 {
+    DepotRecovery::Queue g_depotRecovery;
     RESOLVE_FUNC(RepeatedFieldUint32_Add, void, void* field, const uint32* value);
 
     CAPTURE_THIS_FUNC(GetAppByID, CSteamApp*, g_pController,void* pThis, AppId_t appId, bool bCreate);
@@ -121,6 +123,14 @@ namespace
                 LOG_STEAMUI_DEBUG("RunFrame: refreshed re-added appId {}", appId);
             }
         }
+        if (CAPTURE_READY(MarkAppChange)) {
+            for (const auto appId : g_depotRecovery.Drain()) {
+                if (!LuaConfig::HasDepot(appId, false)) { g_depotRecovery.Resolve(appId); continue; }
+                // MarkAppChange can synchronously rebuild appinfo and requeue the
+                // app. Drain releases its mutex before invoking any Steam method.
+                oMarkAppChange(g_pAppChangeSource, appId, EAppChangeFlags::AppInfoOrConfig);
+            }
+        }
         return oCSteamUIAppControllerRunFrame(pController);
     }
 }
@@ -152,15 +162,20 @@ namespace Hooks_SteamUI
 
     void QueueRemoval(AppId_t appId)
     {
+        g_depotRecovery.Resolve(appId);
         std::lock_guard<std::mutex> lock(g_removalMutex);
         g_pendingRemovals.push_back(appId);
     }
 
     void CancelRemoval(AppId_t appId)
     {
+        g_depotRecovery.Resolve(appId);
         std::lock_guard<std::mutex> lock(g_removalMutex);
         std::erase(g_pendingRemovals, appId);
         g_removedAppIds.erase(appId);
         g_pendingRestorations.insert(appId);
     }
+
+    void QueueReeval(AppId_t appId) { g_depotRecovery.Add(appId); }
+    void ResolveReeval(AppId_t appId) { g_depotRecovery.Resolve(appId); }
 }

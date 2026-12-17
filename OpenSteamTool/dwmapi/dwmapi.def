@@ -1,0 +1,105 @@
+LIBRARY dwmapi
+EXPORTS
+    DllCanUnloadNow @111
+    DllGetClassObject @115
+    DwmAttachMilContent @116
+    DwmDefWindowProc @117
+    DwmDetachMilContent @118
+    DwmEnableBlurBehindWindow @119
+    DwmEnableComposition @102
+    DwmEnableMMCSS @120
+    DwmExtendFrameIntoClientArea @121
+    DwmFlush @122
+    DwmGetColorizationColor @123
+    DwmGetCompositionTimingInfo @125
+    DwmGetGraphicsStreamClient @126
+    DwmGetGraphicsStreamTransformHint @129
+    DwmGetTransportAttributes @130
+    DwmGetUnmetTabRequirements @133
+    DwmGetWindowAttribute @134
+    DwmInvalidateIconicBitmaps @149
+    DwmIsCompositionEnabled @188
+    DwmModifyPreviousDxFrameDuration @189
+    DwmQueryThumbnailSourceSize @190
+    DwmRegisterThumbnail @191
+    DwmRenderGesture @192
+    DwmSetDxFrameDuration @193
+    DwmSetIconicLivePreviewBitmap @194
+    DwmSetIconicThumbnail @195
+    DwmSetPresentParameters @196
+    DwmSetWindowAttribute @197
+    DwmShowContact @198
+    DwmTetherContact @199
+    DwmTetherTextContact @156
+    DwmTransitionOwnedWindow @200
+    DwmUnregisterThumbnail @201
+    DwmUpdateThumbnailProperties @202
+    DwmpAllocateSecurityDescriptor @136
+    DwmpDxGetWindowSharedSurface @100
+    DwmpDxUpdateWindowSharedSurface @101
+    DwmpDxgiIsThreadDesktopComposited @128
+    DwmpEnableDDASupport @143
+    DwmpFreeSecurityDescriptor @137
+    DwmpGetColorizationParameters @127
+    DwmpRenderFlick @135
+    DwmpSetColorizationParameters @131
+    DwmpUpdateProxyWindowForCapture @183
+    MerlinDwmOrdinal103 @103 NONAME
+    MerlinDwmOrdinal104 @104 NONAME
+    MerlinDwmOrdinal105 @105 NONAME
+    MerlinDwmOrdinal106 @106 NONAME
+    MerlinDwmOrdinal107 @107 NONAME
+    MerlinDwmOrdinal108 @108 NONAME
+    MerlinDwmOrdinal109 @109 NONAME
+    MerlinDwmOrdinal110 @110 NONAME
+    MerlinDwmOrdinal112 @112 NONAME
+    MerlinDwmOrdinal113 @113 NONAME
+    MerlinDwmOrdinal114 @114 NONAME
+    MerlinDwmOrdinal124 @124 NONAME
+    MerlinDwmOrdinal132 @132 NONAME
+    MerlinDwmOrdinal138 @138 NONAME
+    MerlinDwmOrdinal139 @139 NONAME
+    MerlinDwmOrdinal140 @140 NONAME
+    MerlinDwmOrdinal141 @141 NONAME
+    MerlinDwmOrdinal142 @142 NONAME
+    MerlinDwmOrdinal144 @144 NONAME
+    MerlinDwmOrdinal145 @145 NONAME
+    MerlinDwmOrdinal146 @146 NONAME
+    MerlinDwmOrdinal147 @147 NONAME
+    MerlinDwmOrdinal148 @148 NONAME
+    MerlinDwmOrdinal150 @150 NONAME
+    MerlinDwmOrdinal151 @151 NONAME
+    MerlinDwmOrdinal152 @152 NONAME
+    MerlinDwmOrdinal153 @153 NONAME
+    MerlinDwmOrdinal154 @154 NONAME
+    MerlinDwmOrdinal155 @155 NONAME
+    MerlinDwmOrdinal157 @157 NONAME
+    MerlinDwmOrdinal158 @158 NONAME
+    MerlinDwmOrdinal159 @159 NONAME
+    MerlinDwmOrdinal160 @160 NONAME
+    MerlinDwmOrdinal161 @161 NONAME
+    MerlinDwmOrdinal162 @162 NONAME
+    MerlinDwmOrdinal163 @163 NONAME
+    MerlinDwmOrdinal164 @164 NONAME
+    MerlinDwmOrdinal165 @165 NONAME
+    MerlinDwmOrdinal166 @166 NONAME
+    MerlinDwmOrdinal167 @167 NONAME
+    MerlinDwmOrdinal168 @168 NONAME
+    MerlinDwmOrdinal169 @169 NONAME
+    MerlinDwmOrdinal170 @170 NONAME
+    MerlinDwmOrdinal171 @171 NONAME
+    MerlinDwmOrdinal172 @172 NONAME
+    MerlinDwmOrdinal173 @173 NONAME
+    MerlinDwmOrdinal174 @174 NONAME
+    MerlinDwmOrdinal175 @175 NONAME
+    MerlinDwmOrdinal176 @176 NONAME
+    MerlinDwmOrdinal177 @177 NONAME
+    MerlinDwmOrdinal178 @178 NONAME
+    MerlinDwmOrdinal179 @179 NONAME
+    MerlinDwmOrdinal180 @180 NONAME
+    MerlinDwmOrdinal181 @181 NONAME
+    MerlinDwmOrdinal182 @182 NONAME
+    MerlinDwmOrdinal184 @184 NONAME
+    MerlinDwmOrdinal185 @185 NONAME
+    MerlinDwmOrdinal186 @186 NONAME
+    MerlinDwmOrdinal187 @187 NONAME

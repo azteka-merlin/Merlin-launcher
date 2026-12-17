@@ -190,8 +190,11 @@ target_compile_definitions(OpenSteamTool PRIVATE
 # ---------------------------------------------------------------------------
 # dwmapi.dll hijack — small loader DLL placed alongside Steam.
 # ---------------------------------------------------------------------------
+enable_language(ASM_MASM)
 add_library(dwmapi SHARED
     dwmapi/dwmapi.cpp
+    dwmapi/dwmapi-thunks.asm
+    dwmapi/dwmapi.def
 )
 
 # ---------------------------------------------------------------------------
@@ -206,6 +209,20 @@ set_target_properties(OpenSteamTool MerlinHelper dwmapi xinput1_4 PROPERTIES PRE
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(MerlinDepotRecoveryTests tests/DepotRecoveryTests.cpp)
+    target_include_directories(MerlinDepotRecoveryTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME MerlinDepotRecoveryTests COMMAND MerlinDepotRecoveryTests)
+
+    add_executable(MerlinRemoteTomlTests tests/RemoteTomlTests.cpp Utils/SteamMetadata/RemoteToml.cpp)
+    target_include_directories(MerlinRemoteTomlTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR}/generated)
+    target_link_libraries(MerlinRemoteTomlTests PRIVATE tomlplusplus::tomlplusplus)
+    target_compile_definitions(MerlinRemoteTomlTests PRIVATE MERLIN_METADATA_TESTS)
+    add_test(NAME MerlinRemoteTomlTests COMMAND MerlinRemoteTomlTests)
+
+    add_executable(MerlinDwmProxyTests tests/DwmProxyTests.cpp)
+    add_dependencies(MerlinDwmProxyTests dwmapi)
+    add_test(NAME MerlinDwmProxyTests COMMAND MerlinDwmProxyTests $<TARGET_FILE:dwmapi>)
+
     add_executable(OpenSteamToolSourceTicketTests
         tests/SourceTicketTests.cpp
         Utils/Tickets/SourceTicket.cpp

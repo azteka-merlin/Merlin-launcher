@@ -29,7 +29,7 @@ test('Release diagnostics use a bounded Merlin log independent of debug logging'
 });
 
 test('each metadata failure records the exact TOML path supplied by the fetcher', () => {
-  assert.match(remoteToml, /out\.cachePath\s*=\s*cachePathText/);
+  assert.match(remoteToml, /out\.cachePath\s*=\s*cachePath\.string\(\)/);
   assert.match(patternLoader, /Expected TOML: /);
   assert.match(patternLoader, /Expected TOMLs:\\n/);
   assert.match(patternLoader, /g_moduleTomlPaths\[module\]\s*=\s*r\.cachePath/);

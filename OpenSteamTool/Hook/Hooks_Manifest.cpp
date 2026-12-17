@@ -3,6 +3,8 @@
 #include "dllmain.h"
 #include "OSTPlatform/include/Memory.h"
 #include "Utils/SteamMetadata/ManifestCache.h"
+#include "Utils/SteamMetadata/DepotRecovery.h"
+#include "Hooks_SteamUI.h"
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -117,12 +119,14 @@ namespace {
         // a zero-depot configuration and mark an install complete without
         // downloading content.  Keep the prior configuration until the next
         // dependency pass for games managed by Merlin.
-        if (AppId != 0 &&
-            (!pDepotInfo || pDepotInfo->m_Size == 0) &&
-            LuaConfig::HasDepot(AppId, false)) {
-            LOG_MANIFEST_WARN("BuildDepotDependency: app {} returned an empty depot list during refresh; preserving the previous configuration", AppId);
+        if (AppId != 0 && LuaConfig::HasDepot(AppId, false) &&
+            !DepotRecovery::HasUsableManifest(pDepotInfo ? pDepotInfo->m_Memory.m_pMemory : nullptr,
+                pDepotInfo ? pDepotInfo->m_Size : 0)) {
+            LOG_MANIFEST_WARN("BuildDepotDependency: app {} has no usable depot manifest; preserving its configuration and scheduling a UI re-evaluation", AppId);
+            Hooks_SteamUI::QueueReeval(AppId);
             return false;
         }
+        if (AppId != 0) Hooks_SteamUI::ResolveReeval(AppId);
 
         const auto& overrides = LuaConfig::GetManifestOverrides();
 
