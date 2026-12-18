@@ -7,7 +7,62 @@ const os = require('node:os');
 
 const { createDllInstaller } = require('../src/main/lumacore/dll-installer');
 
-test('cloud activation updates its two native DLLs and installs missing support files', () => {
+test('automatic maintenance updates each stale bundled DLL without cloud opt-in and skips identical files', async t => {
+    const root = nativeFs.mkdtempSync(nativePath.join(os.tmpdir(), 'merlin-runtime-update-'));
+    t.after(() => nativeFs.rmSync(root, { recursive: true, force: true }));
+    const bundle = nativePath.join(root, 'bundle');
+    const steam = nativePath.join(root, 'steam');
+    nativeFs.mkdirSync(bundle); nativeFs.mkdirSync(steam);
+    nativeFs.writeFileSync(nativePath.join(steam, 'steam.exe'), 'fixture');
+    const names = ['OpenSteamTool.dll', 'dwmapi.dll', 'xinput1_4.dll', 'merlin_cloud_redirect.dll', 'merlin-helper.dll'];
+    for (const name of names) {
+        nativeFs.writeFileSync(nativePath.join(bundle, name), `new ${name}`);
+        nativeFs.writeFileSync(nativePath.join(steam, name), `new ${name}`);
+    }
+    const copied = [];
+    let running = false;
+    const installer = createDllInstaller({
+        fs: { ...nativeFs, copyFileSync(source, destination) {
+            copied.push(nativePath.basename(destination)); nativeFs.copyFileSync(source, destination);
+        } },
+        path: nativePath, dialog: {}, getMainWindow: () => null,
+        requiredFiles: names.map(name => ({ name, relativeDestination: name })),
+        getSourcePath: file => nativePath.join(bundle, file.name),
+        isSteamRunning: async () => running,
+        closeSteam: () => { throw new Error('background update must not close Steam'); }
+    });
+    for (const name of names) {
+        copied.length = 0;
+        nativeFs.writeFileSync(nativePath.join(steam, name), `old ${name}`);
+        assert.equal(installer.cloudSupportReady(steam), false);
+        running = true;
+        assert.deepEqual(await installer.refreshInstalledRuntime(steam), { updated: [], deferred: true });
+        assert.deepEqual(copied, []);
+        running = false;
+        assert.deepEqual(await installer.refreshInstalledRuntime(steam), { updated: [name] });
+        assert.deepEqual(copied, [name]);
+        assert.equal(installer.cloudSupportReady(steam), true);
+        assert.deepEqual(await installer.refreshInstalledRuntime(steam), { updated: [] });
+        assert.deepEqual(copied, [name]);
+    }
+});
+
+test('automatic maintenance preserves first-install authorization and validates the bundle before writing', async t => {
+    const root = nativeFs.mkdtempSync(nativePath.join(os.tmpdir(), 'merlin-runtime-first-'));
+    t.after(() => nativeFs.rmSync(root, { recursive: true, force: true }));
+    nativeFs.writeFileSync(nativePath.join(root, 'steam.exe'), 'fixture');
+    const installer = createDllInstaller({
+        fs: nativeFs, path: nativePath, dialog: {}, getMainWindow: () => null,
+        requiredFiles: [{ name: 'dwmapi.dll', relativeDestination: 'dwmapi.dll' }],
+        getSourcePath: () => nativePath.join(root, 'missing-source.dll')
+    });
+    assert.deepEqual(await installer.refreshInstalledRuntime(root), { updated: [] });
+    assert.equal(nativeFs.existsSync(nativePath.join(root, 'dwmapi.dll')), false);
+    await assert.rejects(installer.refreshInstalledRuntime(root, { allowInstall: true }), { code: 'cloud_files_missing' });
+    assert.equal(nativeFs.existsSync(nativePath.join(root, 'dwmapi.dll')), false);
+});
+
+test('runtime maintenance replaces an outdated proxy as well as the native runtime', () => {
     const root = nativeFs.mkdtempSync(nativePath.join(os.tmpdir(), 'merlin-cloud-dll-'));
     try {
         const bundle = nativePath.join(root, 'bundle');
@@ -28,9 +83,9 @@ test('cloud activation updates its two native DLLs and installs missing support 
         });
         assert.equal(installer.cloudSupportReady(steam), false);
         assert.deepEqual(installer.installCloudSupport(steam).updated,
-            ['OpenSteamTool.dll', 'merlin_cloud_redirect.dll']);
+            ['OpenSteamTool.dll', 'merlin_cloud_redirect.dll', 'dwmapi.dll']);
         assert.equal(installer.cloudSupportReady(steam), true);
-        assert.equal(nativeFs.readFileSync(nativePath.join(steam, 'dwmapi.dll'), 'utf8'), 'keep');
+        assert.equal(nativeFs.readFileSync(nativePath.join(steam, 'dwmapi.dll'), 'utf8'), 'new dwmapi.dll');
     } finally {
         nativeFs.rmSync(root, { recursive: true, force: true });
     }

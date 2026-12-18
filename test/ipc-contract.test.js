@@ -3,6 +3,22 @@ const assert = require('node:assert/strict');
 
 const { registerExistingIpc } = require('../src/main/ipc/register-existing-ipc');
 
+test('file status detects outdated DLL contents even when every file exists', async () => {
+    const handlers = new Map();
+    let current = false;
+    const status = { ok: true, reason: null, missing: [] };
+    registerExistingIpc({
+        ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) },
+        configStore: { get: () => ({ steamPath: 'C:\\Steam' }) },
+        steamService: { getFilesStatus: () => status },
+        dllInstaller: { cloudSupportReady: () => current }
+    });
+    assert.deepEqual(await handlers.get('check-files-status')(),
+        { ok: false, reason: 'required_files_outdated', missing: [] });
+    current = true;
+    assert.deepEqual(await handlers.get('check-files-status')(), status);
+});
+
 test('preserves every existing IPC channel', () => {
     const channels = [];
     const ipcMain = { handle: channel => channels.push(channel) };

@@ -3,7 +3,23 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const os = require('os');
-const { exec, execFile, spawn } = require('child_process');
+const { exec, execFile, execFileSync, spawn } = require('child_process');
+const { createStartupLog, installStartupDiagnostics } = require('./src/main/support/startup-log');
+const startupLog = createStartupLog({
+    localAppData: process.env.LOCALAPPDATA || app.getPath('userData'),
+    version: app.getVersion(),
+    privatePaths: [__dirname, app.getPath('appData')]
+});
+installStartupDiagnostics({ app, record: startupLog.record });
+startupLog.record('startup_begin');
+
+function failStartup(error, stage) {
+    startupLog.record('startup_failed', { error, stage });
+    try {
+        dialog.showErrorBox('Merlin', 'Não foi possível iniciar o Merlin. Tente abrir novamente. Se o problema continuar, envie o log de erros ao suporte.');
+    } finally { app.exit(1); }
+}
+
 const axios = require('axios');
 const AdmZip = require('adm-zip');
 const nodeUnrar = require('node-unrar-js');
@@ -89,6 +105,7 @@ const { REQUIRED_STEAM_FILES, createSteamService } = require('./src/main/steam/s
 const { createUpdateService } = require('./src/main/updates/update-service');
 const { createSteamPluginService } = require('./src/main/steam-plugin/steam-plugin-service');
 const { createInstanceGuard } = require('./src/main/process/instance-guard');
+const { createProcessInfoReader } = require('./src/main/process/process-info');
 const { createDevShutdownRequest } = require('./src/main/process/dev-shutdown-request');
 
 let mainWindow;
@@ -104,6 +121,8 @@ const instanceGuard = createInstanceGuard({
     fs,
     path,
     appDataPath: app.getPath('appData'),
+    getProcessInfo: createProcessInfoReader({ execFileSync, path }),
+    record: startupLog.record,
     isProcessRunning: processId => {
         try {
             process.kill(processId, 0);
@@ -117,6 +136,7 @@ const hasSingleInstanceLock = app.requestSingleInstanceLock();
 const hasProcessLock = hasSingleInstanceLock && instanceGuard.acquire();
 
 if (!hasProcessLock || !hasSingleInstanceLock) {
+    startupLog.record('startup_instance_blocked', { reason: hasSingleInstanceLock ? 'process_lock' : 'electron_lock' });
     instanceGuard.release();
     app.exit(0);
 }
@@ -603,17 +623,19 @@ const dllInstaller = createDllInstaller({
 
 let preparingCloudRuntime = false;
 async function prepareCloudRuntime() {
-    if (preparingCloudRuntime || !configStore.get().cloudSync?.enabled) return;
+    if (preparingCloudRuntime) return;
     const steamPath = configStore.get().steamPath;
     if (!steamPath || dllInstaller.cloudSupportReady(steamPath)) return;
     preparingCloudRuntime = true;
     try {
-        if (!await steamService.isRunning() && configStore.get().cloudSync?.enabled) {
-            dllInstaller.installCloudSupport(steamPath);
+        const result = await dllInstaller.refreshInstalledRuntime(steamPath, {
+            allowInstall: Boolean(configStore.get().cloudSync?.enabled)
+        });
+        if (result.updated.length && configStore.get().cloudSync?.enabled) {
             mainWindow?.webContents.send('cloud-sync:resumed', cloudSyncService.status());
         }
     } catch (error) {
-        console.warn('Could not prepare cloud runtime:', error.message);
+        console.warn('Could not update Steam integration files:', error.message);
     } finally {
         preparingCloudRuntime = false;
     }
@@ -638,7 +660,8 @@ function createWindow() {
         icon: MERLIN_WINDOW_ICON_PATH
     });
 
-    mainWindow.loadFile('index.html');
+    mainWindow.webContents.on('did-fail-load', (_event, code) => startupLog.record('window_load_failed', { code }));
+    mainWindow.loadFile(path.join(__dirname, 'index.html')).catch(error => failStartup(error, 'window_load'));
     mainWindow.on('closed', () => { mainWindow = null; });
     mainWindow.on('close', event => {
         if ((configStore.get().steamPlugin?.enabled || configStore.get().cloudSync?.enabled) && !isQuitting) {
@@ -654,9 +677,11 @@ function createWindow() {
             mainWindow.focus();
         }
         console.info(`Merlin window ready: background=${startInBackground}, visible=${mainWindow.isVisible()}`);
+        startupLog.record('window_ready', { background: startInBackground, visible: mainWindow.isVisible() });
     });
     mainWindow.webContents.once('did-finish-load', updateTray);
-    mainWindow.webContents.on('render-process-gone', () => {
+    mainWindow.webContents.on('render-process-gone', (_event, details) => {
+        startupLog.record('renderer_gone', { reason: details.reason, exitCode: details.exitCode });
         if (!isQuitting && (configStore.get().steamPlugin?.enabled || configStore.get().cloudSync?.enabled)) {
             mainWindow?.destroy();
             mainWindow = null;
@@ -931,7 +956,7 @@ app.whenReady().then(() => {
     app.on('activate', () => {
         if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });
-});
+}).catch(error => failStartup(error, 'app_ready'));
 
 app.on('window-all-closed', () => {
     if (!configStore.get().steamPlugin?.enabled && !configStore.get().cloudSync?.enabled && process.platform !== 'darwin') app.quit();
@@ -955,7 +980,8 @@ const handleProcessSignal = signal => {
 
 process.once('SIGINT', () => handleProcessSignal('SIGINT'));
 process.once('SIGTERM', () => handleProcessSignal('SIGTERM'));
-process.on('exit', () => {
+process.on('exit', code => {
+    startupLog.record('process_exit', { exitCode: code });
     disposeTray();
     instanceGuard.release();
 });

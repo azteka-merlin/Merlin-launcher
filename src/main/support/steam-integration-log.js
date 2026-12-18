@@ -1,6 +1,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { LOG_NAME: GAME_ADD_LOG_NAME } = require('./game-add-log');
+const { LOG_NAME: STARTUP_LOG_NAME } = require('./startup-log');
 
 const LOG_NAME = 'merlin_steam_integration.log';
 const LOG_FILES = [`${LOG_NAME}.1`, LOG_NAME];
@@ -55,11 +56,11 @@ async function collectRecentSteamIntegrationLog({ localAppData, now = Date.now()
     return `${redactSecrets(entries.map(entry => entry.text).join('\n\n'))}\n`;
 }
 
-async function collectRecentGameAddLog({ localAppData, now = Date.now(), fileSystem = fs }) {
+async function collectRecentJsonLog({ localAppData, now = Date.now(), fileSystem = fs }, logName) {
     if (!localAppData || !Number.isFinite(now)) return null;
     const logDirectory = path.join(localAppData, 'Merlin', 'logs');
     const entries = [];
-    for (const fileName of [`${GAME_ADD_LOG_NAME}.1`, GAME_ADD_LOG_NAME]) {
+    for (const fileName of [`${logName}.1`, logName]) {
         const content = await readKnownLog(path.join(logDirectory, fileName), fileSystem);
         for (const line of content.split('\n')) {
             if (!line.trim()) continue;
@@ -76,4 +77,6 @@ async function collectRecentGameAddLog({ localAppData, now = Date.now(), fileSys
     return `${redactSecrets(entries.map(({ entry }) => JSON.stringify(entry)).join('\n'))}\n`;
 }
 
-module.exports = { collectRecentSteamIntegrationLog, collectRecentGameAddLog };
+const collectRecentGameAddLog = options => collectRecentJsonLog(options, GAME_ADD_LOG_NAME);
+const collectRecentStartupLog = options => collectRecentJsonLog(options, STARTUP_LOG_NAME);
+module.exports = { collectRecentSteamIntegrationLog, collectRecentGameAddLog, collectRecentStartupLog };

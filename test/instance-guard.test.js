@@ -5,6 +5,63 @@ const os = require('os');
 const path = require('path');
 const { createInstanceGuard } = require('../src/main/process/instance-guard');
 
+test('recovers a live reused PID for both legacy and new locks without killing another process', t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'merlin-reused-pid-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const events = [];
+    let killed = 0;
+    const guard = createInstanceGuard({
+        fs, path, appDataPath: root, pid: 200, isProcessRunning: () => true,
+        getProcessInfo: () => ({ executable: process.execPath, startedAt: Date.now() + 10000 }),
+        terminateProcess: () => { killed++; return true; },
+        record: event => events.push(event)
+    });
+    fs.mkdirSync(path.dirname(guard.lockPath), { recursive: true });
+    for (const owner of [{ pid: 100 }, { pid: 100, createdAt: Date.now() - 1000, executable: process.execPath }]) {
+        fs.writeFileSync(guard.lockPath, JSON.stringify(owner));
+        assert.equal(guard.acquire(), true);
+        guard.release();
+    }
+    assert.equal(killed, 0);
+    assert.equal(events.filter(event => event === 'instance_pid_reused').length, 2);
+});
+
+test('preserves a verified live Merlin owner and refuses to kill an unknown identity', t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'merlin-live-owner-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const first = createInstanceGuard({ fs, path, appDataPath: root, pid: 100, isProcessRunning: () => true });
+    assert.equal(first.acquire(), true);
+    let info = { executable: process.execPath, startedAt: Date.now() - 10000 }, killed = 0;
+    const next = createInstanceGuard({
+        fs, path, appDataPath: root, pid: 200, isProcessRunning: () => true,
+        getProcessInfo: () => info, terminateProcess: () => { killed++; return true; }
+    });
+    assert.equal(next.acquire(), false);
+    info = null;
+    assert.equal(next.acquire({ replaceExisting: true }), false);
+    assert.equal(killed, 0);
+    first.release();
+});
+
+test('records permission failures and never deletes a lock owned by a later process', t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'merlin-lock-owner-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const first = createInstanceGuard({ fs, path, appDataPath: root, pid: 100, isProcessRunning: () => false });
+    const later = createInstanceGuard({ fs, path, appDataPath: root, pid: 100, isProcessRunning: () => false });
+    assert.equal(first.acquire(), true);
+    assert.equal(later.acquire(), true);
+    first.release();
+    assert.ok(fs.existsSync(later.lockPath));
+    later.release();
+    const events = [];
+    const denied = createInstanceGuard({
+        fs: { mkdirSync() { throw Object.assign(new Error('denied'), { code: 'EACCES' }); } }, path,
+        appDataPath: root, isProcessRunning: () => false, record: event => events.push(event)
+    });
+    assert.equal(denied.acquire(), false);
+    assert.deepEqual(events, ['instance_lock_failed']);
+});
+
 test('prevents a second Merlin process and releases its own lock on exit', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'merlin-instance-'));
     try {

@@ -41,8 +41,6 @@ const MESSAGES = {
 const LEGACY_DLLS = ['LumaCore.dll'];
 
 function createDllInstaller({ fs, path, dialog, requiredFiles, getSourcePath, getMainWindow, isSteamRunning = async () => false, closeSteam = async () => false }) {
-    const cloudRuntimeNames = new Set(['OpenSteamTool.dll', 'merlin_cloud_redirect.dll']);
-
     function sameContents(source, destination) {
         if (!fs.existsSync(source) || !fs.existsSync(destination)) return false;
         const digest = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
@@ -54,8 +52,7 @@ function createDllInstaller({ fs, path, dialog, requiredFiles, getSourcePath, ge
         if (!steamPath || !fs.existsSync(path.join(steamPath, 'steam.exe'))) return false;
         return requiredFiles.every(file => {
             const destination = path.join(steamPath, file.relativeDestination);
-            if (!fs.existsSync(destination)) return false;
-            return !cloudRuntimeNames.has(file.name) || sameContents(getSourcePath(file), destination);
+            return sameContents(getSourcePath(file), destination);
         });
     }
 
@@ -77,7 +74,7 @@ function createDllInstaller({ fs, path, dialog, requiredFiles, getSourcePath, ge
         for (const file of requiredFiles) {
             const source = getSourcePath(file);
             const destination = path.join(steamPath, file.relativeDestination);
-            if (cloudRuntimeNames.has(file.name) ? sameContents(source, destination) : fs.existsSync(destination)) continue;
+            if (sameContents(source, destination)) continue;
             fs.mkdirSync(path.dirname(destination), { recursive: true });
             fs.copyFileSync(source, destination);
             updated.push(file.name);
@@ -89,6 +86,19 @@ function createDllInstaller({ fs, path, dialog, requiredFiles, getSourcePath, ge
         }
         notify(true);
         return { updated };
+    }
+
+    async function refreshInstalledRuntime(steamPath, { allowInstall = false } = {}) {
+        if (!steamPath || !fs.existsSync(path.join(steamPath, 'steam.exe'))) return { updated: [] };
+        // Maintain an existing Merlin integration independently of cloud opt-in.
+        // A first installation still follows the existing explicit authorization.
+        const installed = requiredFiles.some(file => fs.existsSync(path.join(steamPath, file.relativeDestination)));
+        if ((!allowInstall && !installed) || cloudSupportReady(steamPath)) return { updated: [] };
+        if (await isSteamRunning()) {
+            notify(false);
+            return { updated: [], deferred: true };
+        }
+        return installCloudSupport(steamPath);
     }
 
     function notify(ok) {
@@ -180,7 +190,7 @@ function createDllInstaller({ fs, path, dialog, requiredFiles, getSourcePath, ge
         return { installed: false, alreadyInstalled: false, cancelled: true };
     }
 
-    return { checkAndInstall, cloudSupportReady, installCloudSupport };
+    return { checkAndInstall, cloudSupportReady, installCloudSupport, refreshInstalledRuntime };
 }
 
 module.exports = { LEGACY_DLLS, createDllInstaller };

@@ -67,8 +67,12 @@ function registerExistingIpc({
         return readiness.reason !== 'steam_path_missing' && readiness.reason !== 'steam_path_invalid';
     });
 
-    ipcMain.handle('check-files-status', async () =>
-        steamService.getFilesStatus(configStore.get().steamPath));
+    ipcMain.handle('check-files-status', async () => {
+        const steamPath = configStore.get().steamPath;
+        const status = steamService.getFilesStatus(steamPath);
+        if (!status.ok || dllInstaller.cloudSupportReady(steamPath)) return status;
+        return { ...status, ok: false, reason: 'required_files_outdated' };
+    });
 
     ipcMain.handle('close-steam', async () =>
         steamService.close(configStore.get().steamPath));

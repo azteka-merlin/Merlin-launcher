@@ -6,6 +6,7 @@ const path = require('node:path');
 const { collectRecentSteamIntegrationLog } = require('../src/main/support/steam-integration-log');
 const { collectRecentGameAddLog } = require('../src/main/support/steam-integration-log');
 const { createGameAddLog } = require('../src/main/support/game-add-log');
+const { createStartupLog } = require('../src/main/support/startup-log');
 const { registerSupportLogIpc } = require('../src/main/ipc/register-support-log-ipc');
 
 async function withLogDirectory(t) {
@@ -164,4 +165,25 @@ test('support export works when only the game addition log has recent events', a
     assert.deepEqual(await handler(), { status: 'copied' });
     assert.match(copied, /Adicionar jogos/);
     assert.match(copied, /"stage":"failed"/);
+});
+
+test('support export includes startup failures and cannot overwrite the startup source log', async t => {
+    const { localAppData } = await withLogDirectory(t);
+    const log = createStartupLog({ localAppData, version: 'fixture' });
+    log.record('startup_failed', { error: new Error('fixture module missing'), stage: 'app_ready' });
+    const original = await fs.readFile(log.logPath, 'utf8');
+    let handler, copied;
+    let destination = null;
+    registerSupportLogIpc({
+        ipcMain: { handle: (_channel, callback) => { handler = callback; } },
+        clipboard: { writeText: text => { copied = text; } },
+        dialog: { showSaveDialog: async () => destination ? { canceled: false, filePath: destination } : { canceled: true } },
+        getMainWindow: () => null, getDownloadsPath: () => localAppData, localAppData
+    });
+    assert.deepEqual(await handler(), { status: 'copied' });
+    assert.match(copied, /Inicialização do Merlin/);
+    assert.match(copied, /fixture module missing/);
+    destination = log.logPath;
+    assert.deepEqual(await handler(), { status: 'save_failed' });
+    assert.equal(await fs.readFile(log.logPath, 'utf8'), original);
 });

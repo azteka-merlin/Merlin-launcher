@@ -1,18 +1,20 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { collectRecentSteamIntegrationLog, collectRecentGameAddLog } = require('../support/steam-integration-log');
+const { collectRecentSteamIntegrationLog, collectRecentGameAddLog, collectRecentStartupLog } = require('../support/steam-integration-log');
 
 function registerSupportLogIpc({ ipcMain, clipboard, dialog, getMainWindow, getDownloadsPath, localAppData }) {
     ipcMain.handle('support:export-steam-log', async () => {
         let content;
         try {
-            const [steamLog, gameAddLog] = await Promise.all([
+            const [steamLog, gameAddLog, startupLog] = await Promise.all([
                 collectRecentSteamIntegrationLog({ localAppData }),
-                collectRecentGameAddLog({ localAppData })
+                collectRecentGameAddLog({ localAppData }),
+                collectRecentStartupLog({ localAppData })
             ]);
             content = [
                 steamLog && `=== Integração com a Steam ===\n${steamLog}`,
-                gameAddLog && `=== Adicionar jogos (reconhecimento pela Steam não verificado) ===\n${gameAddLog}`
+                gameAddLog && `=== Adicionar jogos (reconhecimento pela Steam não verificado) ===\n${gameAddLog}`,
+                startupLog && `=== Inicialização do Merlin ===\n${startupLog}`
             ].filter(Boolean).join('\n');
         } catch {
             return { status: 'read_failed' };
@@ -40,7 +42,7 @@ function registerSupportLogIpc({ ipcMain, clipboard, dialog, getMainWindow, getD
         const logDirectory = path.join(localAppData, 'Merlin', 'logs');
         const destination = path.resolve(saveResult.filePath).toLowerCase();
         const sourceFiles = ['merlin_steam_integration.log', 'merlin_steam_integration.log.1',
-            'merlin_game_add.log', 'merlin_game_add.log.1'];
+            'merlin_game_add.log', 'merlin_game_add.log.1', 'merlin_startup.log', 'merlin_startup.log.1'];
         if (sourceFiles.some(name => destination === path.resolve(logDirectory, name).toLowerCase())) {
             return { status: 'save_failed' };
         }
