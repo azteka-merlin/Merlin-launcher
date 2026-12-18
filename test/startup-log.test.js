@@ -71,8 +71,19 @@ test('unhandled rejections remain fatal and are recorded with their origin', t =
     assert.match(body, /merlin-fixture-rejected/);
 });
 
+test('process probing keeps the production timeout bounded and handles timeouts safely', () => {
+    const reader = createProcessInfoReader({ path, platform: 'win32', execFileSync(_file, _args, options) {
+        assert.equal(options.timeout, 4000);
+        assert.equal(options.windowsHide, true);
+        throw Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' });
+    } });
+    assert.equal(reader(123), null);
+});
+
 test('Windows process identity reads the real executable and start time with hidden bounded probing', { skip: process.platform !== 'win32' }, () => {
-    const reader = createProcessInfoReader({ execFileSync, path });
+    // A cold PowerShell on a busy CI runner needs more time than normal startup.
+    // Production continues to use the independently tested four-second default.
+    const reader = createProcessInfoReader({ execFileSync, path, timeoutMs: 20000 });
     const started = Date.now() - process.uptime() * 1000;
     const info = reader(process.pid);
     assert.ok(info, 'Windows process probe returned no identity');
