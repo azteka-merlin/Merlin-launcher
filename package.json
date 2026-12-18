@@ -1,6 +1,6 @@
 {
   "name": "merlin",
-  "version": "2.5.19",
+  "version": "2.5.20",
   "description": "Merlin game launcher for Windows",
   "main": "main.js",
   "scripts": {
