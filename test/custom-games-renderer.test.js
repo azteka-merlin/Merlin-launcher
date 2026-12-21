@@ -451,6 +451,20 @@ test('uninstall shows counting followed by measured removal progress in its own 
     assert.equal(ui.get('customGamesUninstallModal').hidden, true);
 });
 
+test('failed uninstall clears the busy progress and allows another attempt', async () => {
+    const ui = renderer({
+        list: async () => ({ success: true, games: [{ id: 'installed', name: 'Game', installed: true }], drives: [] }),
+        uninstall: async () => ({ success: false, code: 'invalid_install_path' }),
+    });
+    await ui.open();
+    ui.get('customGamesGrid').children[0].children[3].children[1].click();
+    await ui.get('customGamesUninstallConfirm').click();
+    assert.equal(ui.get('customGamesUninstallModal').hidden, false);
+    assert.equal(ui.get('customGamesUninstallProgress').hidden, true);
+    assert.equal(ui.get('customGamesUninstallConfirm').disabled, false);
+    assert.equal(ui.get('customGamesUninstallCancel').disabled, false);
+});
+
 test('integrity actions show a verification result and safe paths without installation success messaging', async () => {
     let verified;
     const ui = renderer({ list: async () => ({ success: true, games: [

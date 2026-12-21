@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { Readable } = require('node:stream');
+const AdmZip = require('adm-zip');
 const { createCustomGamesService } = require('../src/main/custom-games/custom-games-service');
 
 const ID = 'bbf7818f-ef27-4463-b4ea-296b68949689';
@@ -12,6 +13,70 @@ const OTHER = 'd1eec9d5-e74a-4fd3-8852-717dc81b398e';
 const ZIP_ID = 'aef7818f-ef27-4463-b4ea-296b68949689';
 const MARGIN = 512 * 1024 ** 2;
 const hash = data => createHash('sha256').update(data).digest('hex');
+
+function bundleFixture(t, damage) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'merlin-bundle-resume-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const disk = path.join(root, 'disk');
+    const games = path.join(disk, 'Merlin-games');
+    const staging = path.join(games, `.merlin-installing-${ID}`);
+    const downloads = path.join(games, '.merlin-downloads');
+    fs.mkdirSync(path.join(staging, 'Data'), { recursive: true });
+    fs.mkdirSync(downloads);
+    const bytes = Buffer.from('resume content');
+    const members = Array.from({ length: 12 }, (_, i) => ({ path: `Data/${i}.bin`, sizeBytes: bytes.length, sha256: hash(bytes) }));
+    const zip = new AdmZip();
+    for (const member of members) {
+        zip.addFile(member.path, bytes);
+        fs.writeFileSync(path.join(staging, member.path), bytes);
+    }
+    if (damage === 'corrupt') fs.writeFileSync(path.join(staging, members[4].path), Buffer.alloc(bytes.length, 0));
+    if (damage === 'missing') fs.unlinkSync(path.join(staging, members[4].path));
+    const archive = zip.toBuffer();
+    const bundle = { id: OTHER, sizeBytes: archive.length, sha256: hash(archive), files: members };
+    const item = { id: ID, name: 'Bundle Resume', installName: 'Bundle Resume', packageType: 'folder',
+        archiveKey: 'folder/bundle-resume', archiveSize: bytes.length * members.length, executablePath: null };
+    const stateFile = path.join(downloads, `${ID}.folder.json`);
+    fs.writeFileSync(stateFile, JSON.stringify({ id: ID, packageKey: item.archiveKey, totalBytes: item.archiveSize,
+        files: [{ id: OTHER, path: `.merlin-bundle-${OTHER}.zip`, sizeBytes: archive.length, etag: null, sha256: bundle.sha256 }],
+        extractedBundles: [OTHER] }));
+    let requests = 0;
+    const service = createCustomGamesService({ app: { getPath: () => root }, shell: {},
+        apiBaseUrl: 'https://api.example.test/api', testDriveRoot: () => disk, initialCatalog: [item],
+        authSession: { getAccessToken: async () => 'local-test-only' }, axios: { get: async (url, options) => {
+            if (url.endsWith('/manifest')) return { data: { gameId: ID, totalSizeBytes: item.archiveSize, files: [], bundles: [bundle] } };
+            if (url.endsWith('/custom-games')) return { data: { games: [item] } };
+            assert.ok(url.endsWith(`/files/${OTHER}`)); requests++;
+            const [, start, end] = /bytes=(\d+)-(\d+)/.exec(options.headers.Range);
+            return { status: 206, headers: { 'content-range': `bytes ${start}-${end}/${archive.length}` },
+                data: Readable.from([archive.subarray(Number(start), Number(end) + 1)]) };
+        } } });
+    return { service, members, bytes, staging, stateFile, requests: () => requests };
+}
+
+for (const damage of [null, 'corrupt', 'missing']) {
+    test(`resumed extracted bundle verifies all files with progress (${damage || 'intact'})`, async t => {
+        const f = bundleFixture(t, damage), progress = [];
+        const result = await f.service.install(ID, 'X', event => progress.push(event));
+        assert.equal(result.success, true, JSON.stringify(result));
+        assert.equal(f.requests(), damage ? 1 : 0, 'reuses intact bundles and redownloads damaged ones');
+        for (const member of f.members) assert.deepEqual(fs.readFileSync(path.join(result.path, member.path)), f.bytes);
+        assert.ok(progress.some(event => event.stage === 'verifying' && event.totalFiles === f.members.length && event.checkedFiles === f.members.length));
+    });
+}
+
+test('cancel while checking extracted bundles stops before any transfer', async t => {
+    const f = bundleFixture(t);
+    let cancel;
+    const result = await f.service.install(ID, 'X', event => {
+        if (event.stage === 'verifying' && !cancel) cancel = f.service.cancel();
+    });
+    await cancel;
+    assert.equal(result.code, 'cancelled');
+    assert.equal(f.requests(), 0);
+    assert.equal(fs.existsSync(f.staging), false);
+    assert.equal(fs.existsSync(f.stateFile), false);
+});
 
 function fixture(t, { remainingSpace = 8, source } = {}) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'merlin-resume-'));

@@ -39,10 +39,11 @@ test('installer utility process reports bounded progress and a result while leav
     child.send('progress', { progress: { id: item.id, stage: 'extracting', name: item.name,
         installedFiles: 10, totalInstallFiles: 20, extractedBytes: 100, extractionTotalBytes: 200,
         extractionSpeedBytesPerSecond: 5, extractionEtaSeconds: 20, files: 2, totalFiles: 3, bytes: 10,
-        totalBytes: 30, token: 'do-not-forward', etaSeconds: null, invalid: Infinity } });
+        totalBytes: 30, checkedFiles: 2, token: 'do-not-forward', etaSeconds: null, invalid: Infinity } });
     assert.equal(events.length, 1);
     assert.equal(events[0].extractionEtaSeconds, 20);
     assert.equal(events[0].installedFiles, 10);
+    assert.equal(events[0].checkedFiles, 2);
     assert.equal(events[0].token, undefined);
     assert.equal(events[0].invalid, undefined);
     assert.deepEqual(h.runner.snapshot(), events[0]);

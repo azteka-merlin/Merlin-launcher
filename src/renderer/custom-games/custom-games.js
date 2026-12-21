@@ -619,7 +619,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (total > 0) detail += ` · ${tr('custom_games_progress', { received: size(current), total: size(total), percent })}`;
         } else if (verifying) {
             detail = tr('custom_games_verify_progress', { received: size(current), total: size(total), percent });
-            if (integrity && state.totalFiles) detail += ` · ${tr('custom_games_integrity_files', {
+            if (state.totalFiles) detail += ` · ${tr('custom_games_integrity_files', {
                 checked: state.checkedFiles || 0, total: state.totalFiles,
             })}`;
         } else if (state.stage === 'completed') {
@@ -1250,6 +1250,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         } finally {
             uninstallPending = false;
+            el.customGamesUninstallProgress.hidden = true;
             el.customGamesUninstallConfirm.textContent = tr('custom_games_uninstall');
             el.customGamesUninstallConfirm.disabled = false;
             el.customGamesUninstallCancel.disabled = false;

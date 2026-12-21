@@ -795,12 +795,13 @@ function createCustomGamesService({ app, axios, authSession, apiBaseUrl, shell, 
                 sha256: file.sha256 ? String(file.sha256).toLowerCase() : null,
                 target, count: Math.ceil(file.sizeBytes / FOLDER_CHUNK_SIZE) };
         });
+        const directIds = new Set(normalizedFiles.map(file => file.id.toLowerCase()));
         const normalizedBundles = bundles.map(bundle => {
             if (!/^[a-f0-9-]{36}$/i.test(String(bundle.id || '')) ||
                 !Number.isSafeInteger(bundle.sizeBytes) || bundle.sizeBytes < 1 || bundle.sizeBytes > 1024 ** 3 ||
                 !/^[a-f0-9]{64}$/i.test(String(bundle.sha256 || '')) ||
                 !Array.isArray(bundle.files) || bundle.files.length < 1 || bundle.files.length > 3000 ||
-                normalizedFiles.some(file => file.id.toLowerCase() === bundle.id.toLowerCase())) {
+                directIds.has(bundle.id.toLowerCase())) {
                 throw new Error('invalid_folder_manifest');
             }
             const members = bundle.files.map(member => {
@@ -826,8 +827,7 @@ function createCustomGamesService({ app, axios, authSession, apiBaseUrl, shell, 
                 count: Math.ceil(bundle.sizeBytes / FOLDER_CHUNK_SIZE) };
         });
         const bundleIds = new Set(normalizedBundles.map(bundle => bundle.id.toLowerCase()));
-        if (bundleIds.size !== normalizedBundles.length ||
-            normalizedBundles.some(bundle => normalizedFiles.some(file => file.id.toLowerCase() === bundle.id.toLowerCase()))) {
+        if (bundleIds.size !== normalizedBundles.length) {
             throw new Error('invalid_folder_manifest');
         }
         normalizedFiles.push(...normalizedBundles);
@@ -898,21 +898,31 @@ function createCustomGamesService({ app, axios, authSession, apiBaseUrl, shell, 
         // A completed bundle is checkpointed before deleting its ZIP. On resume,
         // trust neither the checkpoint nor the extracted files without validation.
         const extractedBundles = new Set();
+        const checkpointBundles = new Set(Array.isArray(state.extractedBundles) ? state.extractedBundles : []);
+        const resumedMembers = [];
+        const memberBundles = new Map();
+        let resumedBytes = 0;
         for (const bundle of normalizedBundles) {
-            if (!Array.isArray(state.extractedBundles) || !state.extractedBundles.includes(bundle.id)) continue;
-            let valid = true;
+            if (!checkpointBundles.has(bundle.id)) continue;
+            extractedBundles.add(bundle.id);
             for (const member of bundle.members) {
-                await ensureSafeParent(member.target);
-                const stat = await fs.promises.lstat(member.target).catch(() => null);
-                if (stat && (!stat.isFile() || stat.isSymbolicLink())) throw new Error('unsafe_install_path');
-                if (!stat || stat.size !== member.sizeBytes ||
-                    await sha256File(member.target, () => {}, operation.controller.signal) !== member.sha256) {
-                    valid = false;
-                    break;
-                }
+                resumedMembers.push(member);
+                memberBundles.set(member.path, bundle.id);
+                resumedBytes += member.sizeBytes;
             }
-            if (valid) {
-                extractedBundles.add(bundle.id);
+        }
+        if (resumedMembers.length) {
+            const reportResume = progress => emit(operation, onProgress, 'verifying', {
+                bytes: progress.bytes, totalBytes: resumedBytes,
+                checkedFiles: progress.checkedFiles, totalFiles: resumedMembers.length,
+            }, progress.checkedFiles === 0 || progress.checkedFiles === resumedMembers.length);
+            reportResume({ bytes: 0, checkedFiles: 0 });
+            const result = await verifyInstalledFiles(staging, { files: resumedMembers, totalSizeBytes: resumedBytes },
+                reportResume, operation.controller.signal, relative => extractedBundles.delete(memberBundles.get(relative)));
+            if (result.unreadableFiles) throw new Error('unsafe_install_path');
+        }
+        for (const bundle of normalizedBundles) {
+            if (extractedBundles.has(bundle.id)) {
                 const zipStat = await fs.promises.lstat(bundle.target).catch(() => null);
                 if (zipStat && (!zipStat.isFile() || zipStat.isSymbolicLink())) throw new Error('unsafe_install_path');
                 if (zipStat) await fs.promises.unlink(bundle.target);

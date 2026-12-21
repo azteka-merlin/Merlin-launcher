@@ -18,7 +18,10 @@ async function removeGameFiles(root, report) {
             if (directory === root && entry.name.toLowerCase() === '.merlin-install.json') continue;
             totalItems++;
             report({ phase: 'counting', totalItems, removedItems });
-            if (entry.isDirectory()) await count(path.join(directory, entry.name));
+            const target = path.join(directory, entry.name);
+            // Some Windows/Electron versions report directory links as directories
+            // in Dirent. lstat identifies the link itself without following it.
+            if (entry.isDirectory() && !(await fs.lstat(target)).isSymbolicLink()) await count(target);
         }
     }
     const removed = () => {
@@ -37,7 +40,7 @@ async function removeGameFiles(root, report) {
             for await (const entry of await fs.opendir(directory)) {
                 if (directory === root && entry.name.toLowerCase() === '.merlin-install.json') continue;
                 const target = path.join(directory, entry.name);
-                if (entry.isDirectory()) {
+                if (entry.isDirectory() && !(await fs.lstat(target)).isSymbolicLink()) {
                     await flush();
                     await remove(target);
                     await fs.rmdir(target);
