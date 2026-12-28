@@ -1962,7 +1962,8 @@ document.addEventListener('DOMContentLoaded', () => {
         elements.progressOpenFolder.hidden = true;
         const key = `premium_error_${result.code || 'activate_failed'}`;
         const translated = tr(key);
-        const message = translated === key ? tr('premium_error_activate_failed') : translated;
+        const message = result.code === 'launcher_update_required' ? window.merlinUpdateRequiredText()
+            : translated === key ? tr('premium_error_activate_failed') : translated;
         elements.progressStage.textContent = message;
         notify(message, result.code === 'cancelled' ? 'info' : 'error');
     }

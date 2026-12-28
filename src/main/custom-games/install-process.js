@@ -85,7 +85,7 @@ function createCustomGamesInstallRunner({ utilityProcess, app, authSession, apiB
                 job.started = true;
                 post(job, { type: 'start', id, letter: job.letter, catalog, mode,
                     ...(mode === 'repair' ? { archiveKey, repairPaths } : {}),
-                    userData: app.getPath('userData'), apiBaseUrl });
+                    userData: app.getPath('userData'), apiBaseUrl, launcherVersion: app.getVersion?.() });
                 return;
             }
             if (!job.started || message.jobId !== job.jobId) return;

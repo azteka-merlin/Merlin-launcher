@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     setMenuLanguage: (language) => ipcRenderer.invoke('app:set-menu-language', language),
     getVersion: () => ipcRenderer.invoke('app:get-version'),
     checkForUpdates: () => ipcRenderer.invoke('app:check-for-updates'),
+    onUpdateRequired: callback => ipcRenderer.on('app:update-required', (_event, requirement) => callback(requirement)),
     openUpdateDownload: (downloadUrl) => ipcRenderer.invoke('app:open-update-download', downloadUrl),
     downloadUpdate: (payload) => ipcRenderer.invoke('app:download-update', payload),
     cancelUpdateDownload: (operationId) => ipcRenderer.invoke('app:cancel-update-download', operationId),

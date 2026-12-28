@@ -102,6 +102,7 @@ function fixture(t, { remainingSpace = 8, source } = {}) {
     const ranges = [];
     const axios = { get: async (url, options) => {
         if (url.endsWith('/custom-games')) return { data: { games: [item] } };
+        assert.equal(options.headers['X-Merlin-Version'], '2.7.0');
         assert.equal(options.params.archiveKey, snapshot.archiveKey, 'retains the interrupted version');
         if (url.endsWith('/manifest')) return { data: { gameId: ID, totalSizeBytes: total, files } };
         const index = files.findIndex(file => url.endsWith(`/files/${file.id}`));
@@ -115,7 +116,7 @@ function fixture(t, { remainingSpace = 8, source } = {}) {
     // plus the production safety margin, rather than a 200 GB test allocation.
     t.mock.method(fs, 'statfsSync', () => ({ bavail: MARGIN + remainingSpace, bsize: 1 }));
     t.mock.method(fs.promises, 'statfs', async () => ({ bavail: MARGIN + remainingSpace, bsize: 1 }));
-    const makeService = () => createCustomGamesService({ app: { getPath: () => root }, axios,
+    const makeService = () => createCustomGamesService({ app: { getPath: () => root, getVersion: () => '2.7.0' }, axios,
         authSession: { getAccessToken: async () => 'local-test-only' }, apiBaseUrl: 'https://api.example.test/api',
         initialCatalog: [item], testDriveRoot: () => disk, shell: {} });
     return { makeService, gamesRoot, downloads, staging, stateFile, ranges, data, snapshot, item };

@@ -332,6 +332,8 @@ const releaseNotesApiUrl = `${apiBaseUrl}/release-notes`;
 const updateLatestApiUrl = `${apiBaseUrl}/updates/latest`;
 const updateDownloadApiUrl = `${apiBaseUrl}/updates/download`;
 const launcherVersion = app.getVersion();
+const launcherApiOrigin = new URL(apiBaseUrl).origin;
+const launcherApiPath = new URL(apiBaseUrl).pathname.replace(/\/$/, '') + '/';
 const activityApiPaths = new Set([
     apiBaseUrl + '/auth/login', apiBaseUrl + '/auth/reset-hwid',
     apiBaseUrl + '/manifests', premiumActivateUrl, premiumActivateThirdPartyUrl, premiumActivationEventUrl,
@@ -345,7 +347,8 @@ axios.interceptors.request.use(config => {
     const candidate = URL.canParse(config.url, config.baseURL || apiBaseUrl);
     if (!candidate) return config;
     const target = new URL(config.url, config.baseURL || apiBaseUrl);
-    if (activityApiPaths.has(target.origin + target.pathname)) {
+    if (activityApiPaths.has(target.origin + target.pathname)
+        || target.origin === launcherApiOrigin && target.pathname.startsWith(launcherApiPath)) {
         config.headers.set('X-Merlin-Version', launcherVersion);
     }
     return config;
@@ -391,6 +394,11 @@ const updateService = createUpdateService({
     latestApiUrl: updateLatestApiUrl,
     downloadApiUrl: updateDownloadApiUrl
 });
+const mandatoryUpdateGuard = require('./src/main/updates/mandatory-update').createMandatoryUpdateGuard({
+    ipcMain, updateService,
+    onRequired: requirement => mainWindow?.webContents.send('app:update-required', requirement)
+});
+axios.interceptors.response.use(response => response, mandatoryUpdateGuard.responseError);
 const libraryCatalogStore = createLibraryCatalogStore({
     fs,
     path,
@@ -777,7 +785,7 @@ function applyLoginItemSettings() {
 }
 
 registerExistingIpc({
-    ipcMain,
+    ipcMain: mandatoryUpdateGuard.ipcMain,
     dialog,
     configStore,
     steamService,
@@ -796,7 +804,7 @@ registerSupportLogIpc({
     localAppData: process.env.LOCALAPPDATA
 });
 
-registerGamesIpc({ ipcMain, addGamesService });
+registerGamesIpc({ ipcMain: mandatoryUpdateGuard.ipcMain, addGamesService });
 registerLibraryIpc({ ipcMain, libraryService });
 registerGameCoversIpc({
     ipcMain,
@@ -815,9 +823,9 @@ registerGameCoversIpc({
         },
     }),
 });
-registerCorrectionsIpc({ ipcMain, correctionsService });
-registerCustomGamesIpc({ ipcMain, service: customGamesService, getMainWindow: () => mainWindow });
-registerPremiumIpc({ ipcMain, premiumService });
+registerCorrectionsIpc({ ipcMain: mandatoryUpdateGuard.ipcMain, correctionsService });
+registerCustomGamesIpc({ ipcMain: mandatoryUpdateGuard.ipcMain, service: customGamesService, getMainWindow: () => mainWindow });
+registerPremiumIpc({ ipcMain: mandatoryUpdateGuard.ipcMain, premiumService });
 registerPollsIpc({ ipcMain, pollsService });
 registerSteamPluginIpc({
     ipcMain,

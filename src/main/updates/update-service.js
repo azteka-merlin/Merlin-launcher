@@ -50,6 +50,18 @@ function createUpdateService({
     latestApiUrl = UPDATE_LATEST_API_URL,
     downloadApiUrl = UPDATE_DOWNLOAD_API_URL
 }) {
+    let knownRequirement = null;
+    function rememberRequirement(payload) {
+        const minimum = payload?.minimumRequiredVersion || payload?.minimumVersion;
+        if (typeof minimum !== 'string' || !/^\d+\.\d+\.\d+$/.test(minimum)) return;
+        knownRequirement = { minimumRequiredVersion: minimum,
+            latestVersion: normalizeVersion(payload.latestVersion || payload.version || minimum),
+            currentVersion: app.getVersion(), downloadUrl: downloadApiUrl };
+    }
+    function getRequirement() {
+        return knownRequirement && compareVersions(app.getVersion(), knownRequirement.minimumRequiredVersion) < 0
+            ? { ...knownRequirement, updateRequired: true, updateAvailable: true, success: true } : null;
+    }
     async function check() {
         const currentVersion = app.getVersion();
         if (!app.isPackaged && process.env.MERLIN_SIMULATE_UPDATE === '1') {
@@ -84,12 +96,16 @@ function createUpdateService({
                 return { success: false, currentVersion };
             }
 
+            knownRequirement = null;
+            rememberRequirement(release);
             return {
                 success: true,
                 updateAvailable: compareVersions(latestVersion, currentVersion) > 0,
                 currentVersion,
                 latestVersion,
-                downloadUrl
+                downloadUrl,
+                minimumRequiredVersion: knownRequirement?.minimumRequiredVersion || null,
+                updateRequired: Boolean(getRequirement())
             };
         } catch (error) {
             console.warn('[updates] Could not check Merlin updates:', error.message);
@@ -149,7 +165,8 @@ function createUpdateService({
         return error ? { success: false, code: 'open_failed', message: error } : { success: true };
     }
 
-    return { cancelDownload, check, downloadUpdate, openDownload, openDownloadedFile, openDownloadedFolder };
+    return { cancelDownload, check, downloadUpdate, openDownload, openDownloadedFile, openDownloadedFolder,
+        getRequirement, rememberRequirement };
 }
 
 module.exports = { createUpdateService, compareVersions, isAllowedDownloadUrl, normalizeVersion };

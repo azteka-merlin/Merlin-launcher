@@ -21,7 +21,7 @@ function harness(overrides = {}) {
     const children = []; const forkCalls = [];
     const utilityProcess = { fork(...args) { forkCalls.push(args); const child = new FakeChild(); children.push(child); return child; } };
     const runner = createCustomGamesInstallRunner({ utilityProcess,
-        app: { isReady: () => true, getPath: () => 'C:\\Users\\Example\\Merlin' },
+        app: { isReady: () => true, getPath: () => 'C:\\Users\\Example\\Merlin', getVersion: () => '2.7.0' },
         authSession: { getAccessToken: async () => 'private-test-token' }, apiBaseUrl: 'https://api.example/api',
         startupTimeoutMs: 2000, cancelTimeoutMs: 30, shutdownTimeoutMs: 30, ...overrides });
     return { runner, children, forkCalls, async child() { await tick(); return children.at(-1); } };
@@ -36,6 +36,7 @@ test('installer utility process reports bounded progress and a result while leav
     assert.equal(h.forkCalls[0][2].stdio, 'ignore');
     assert.equal(h.forkCalls[0][2].serviceName, 'Merlin Game Installer');
     assert.ok(h.forkCalls[0][0].endsWith('install-process-entry.js'));
+    assert.equal(child.messages.find(message => message.type === 'start').launcherVersion, '2.7.0');
     child.send('progress', { progress: { id: item.id, stage: 'extracting', name: item.name,
         installedFiles: 10, totalInstallFiles: 20, extractedBytes: 100, extractionTotalBytes: 200,
         extractionSpeedBytesPerSecond: 5, extractionEtaSeconds: 20, files: 2, totalFiles: 3, bytes: 10,
@@ -184,9 +185,10 @@ test('child entry constructs the existing engine and obtains tokens only through
         } });
     assert.equal(sent[0].type, 'ready');
     const send = message => port.emit('message', { data: { ...message, jobId: 'job-1' } });
-    send({ type: 'start', ...request, userData: '/example/user-data', apiBaseUrl: 'https://api.example/api' });
+    send({ type: 'start', ...request, userData: '/example/user-data', apiBaseUrl: 'https://api.example/api', launcherVersion: '2.7.0' });
     await tick();
     assert.equal(options.app.getPath('userData'), '/example/user-data');
+    assert.equal(options.app.getVersion(), '2.7.0');
     assert.deepEqual(options.initialCatalog, request.catalog);
     assert.equal(options.installRunner, undefined);
     assert.equal(sent[1].type, 'access-token-request');

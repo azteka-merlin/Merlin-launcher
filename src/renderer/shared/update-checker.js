@@ -113,6 +113,15 @@
     };
 
     const versionBadge = document.getElementById('appVersion');
+    const requiredMessages = {
+        ptbr: 'Sua versão do Merlin é antiga. Atualize o Launcher para continuar.',
+        en: 'Your Merlin version is outdated. Update the Launcher to continue.',
+        es: 'Tu versión de Merlin es antigua. Actualiza el Launcher para continuar.',
+        fr: 'Votre version de Merlin est ancienne. Mettez le Launcher à jour pour continuer.',
+        de: 'Deine Merlin-Version ist veraltet. Aktualisiere den Launcher, um fortzufahren.'
+    };
+    window.merlinUpdateRequiredText = () => requiredMessages[
+        document.getElementById('settingsLanguageSelect')?.value || 'en'] || requiredMessages.en;
     const updateNoticeBadge = document.getElementById('updateNoticeBadge');
     const updateNoticeBadgeText = document.getElementById('updateNoticeBadgeText');
     const modal = document.getElementById('updateAvailableModal');
@@ -226,7 +235,7 @@
         }
 
         title.textContent = text.title;
-        message.textContent = text.message
+        message.textContent = update.updateRequired ? window.merlinUpdateRequiredText() : text.message
             .replace('{version}', update.latestVersion)
             .replace('{current}', update.currentVersion);
         later.textContent = text.later;
@@ -241,6 +250,7 @@
     async function startDownload() {
         if (!update || state === 'downloading') return;
         activeOperationId = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+        const operationId = activeOperationId;
         downloadedFilePath = '';
         downloadedFolderPath = '';
         lastProgress = { transferredBytes: 0, totalBytes: 0, speedBytesPerSecond: 0 };
@@ -253,6 +263,7 @@
             downloadUrl: update.downloadUrl,
             latestVersion: update.latestVersion
         });
+        if (activeOperationId !== operationId) return;
 
         if (result?.success) {
             downloadedFilePath = result.filePath || '';
@@ -318,6 +329,32 @@
 
     window.addEventListener('merlin-language-changed', render);
 
+    function acceptUpdate(result, fromAction = false) {
+        const changedVersion = update?.latestVersion !== result.latestVersion;
+        if (state === 'downloading' || state === 'completed') {
+            if (!result.updateRequired || !changedVersion) {
+                if (fromAction) modal.hidden = false;
+                return;
+            }
+            const previousOperation = activeOperationId;
+            activeOperationId = null;
+            if (previousOperation) void window.electronAPI.cancelUpdateDownload(previousOperation).catch(() => {});
+            downloadedFilePath = '';
+            downloadedFolderPath = '';
+            state = 'available';
+        }
+        update = result;
+        if (changedVersion) state = 'available';
+        render();
+        updateNoticeBadge.hidden = false;
+        if (fromAction || changedVersion && lastPromptedVersion !== result.latestVersion) {
+            lastPromptedVersion = result.latestVersion;
+            modal.hidden = false;
+        }
+    }
+
+    window.electronAPI.onUpdateRequired?.(requirement => acceptUpdate(requirement, true));
+
     async function checkForUpdates(force = false) {
         if (checking || (!force && Date.now() - lastCheckAt < MIN_CHECK_INTERVAL_MS)) return;
         checking = true;
@@ -325,7 +362,7 @@
         try {
             const result = await window.electronAPI.checkForUpdates();
             if (!result?.success) return;
-            if (!result.updateAvailable) {
+            if (!result.updateAvailable && !result.updateRequired) {
                 if (state !== 'downloading' && state !== 'completed') {
                     update = null;
                     updateNoticeBadge.hidden = true;
@@ -333,17 +370,7 @@
                 }
                 return;
             }
-            if (state === 'downloading' || state === 'completed') return;
-
-            const changedVersion = update?.latestVersion !== result.latestVersion;
-            update = result;
-            if (changedVersion) state = 'available';
-            render();
-            updateNoticeBadge.hidden = false;
-            if (changedVersion && lastPromptedVersion !== result.latestVersion) {
-                lastPromptedVersion = result.latestVersion;
-                modal.hidden = false;
-            }
+            acceptUpdate(result);
         } catch (_) {
             // A failed check must not interrupt the launcher or hide a known update.
         } finally {
@@ -360,10 +387,10 @@
     });
 
     document.addEventListener('DOMContentLoaded', async () => {
-        const version = await window.electronAPI.getVersion();
-        versionBadge.textContent = `v${version}`;
+        window.setInterval(checkSoon, PERIODIC_CHECK_INTERVAL_MS);
+        try { versionBadge.textContent = `v${await window.electronAPI.getVersion()}`; }
+        catch { /* The update check can still obtain the version from the main process. */ }
         render();
         await checkForUpdates(true);
-        window.setInterval(checkSoon, PERIODIC_CHECK_INTERVAL_MS);
     });
 })();

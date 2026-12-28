@@ -248,6 +248,7 @@ function createGameInstaller({
                     recordGameAdd({ stage: 'source_failed', appId, httpStatus: Number(error?.response?.status) || null,
                         code: /^[A-Za-z0-9_]{1,64}$/.test(apiErrorCode) ? apiErrorCode : null });
                     if (apiErrorCode === 'expired') error.code = 'expired';
+                    if (apiErrorCode === 'launcher_update_required') error.code = 'launcher_update_required';
                     console.error(`Attempt ${i + 1} failed (${source.name}):`, error.message);
                     if (
                         isNormalTestLimitError(error)
@@ -255,6 +256,7 @@ function createGameInstaller({
                             'missing',
                             'invalid_key',
                             'expired',
+                            'launcher_update_required',
                             'revoked',
                             'hwid_mismatch',
                             'manifest_unavailable',

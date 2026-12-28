@@ -20,7 +20,7 @@ const SMALL_FILE_LIMIT = 64 * 1024 * 1024;
 const DOWNLOAD_IDLE_TIMEOUT_MS = 45_000;
 const INSTALL_SAFETY_BYTES = 512 * 1024 * 1024;
 const MARKER = '.merlin-install.json';
-const PROTOCOL_HEADERS = { 'x-merlin-custom-games-protocol': '2' };
+const BASE_PROTOCOL_HEADERS = { 'x-merlin-custom-games-protocol': '2' };
 
 function hasRunningGameProcess(directory) {
     if (process.platform !== 'win32') return Promise.resolve(false);
@@ -132,6 +132,9 @@ function createCustomGamesService({ app, axios, authSession, apiBaseUrl, shell, 
     downloadIdleTimeoutMs = DOWNLOAD_IDLE_TIMEOUT_MS,
     initialCatalog = null, installRunner = null, extractionConcurrency = 2, isGameRunning = hasRunningGameProcess }) {
     const dataRoot = app.getPath('userData');
+    const version = app.getVersion?.();
+    const PROTOCOL_HEADERS = { ...BASE_PROTOCOL_HEADERS,
+        ...(typeof version === 'string' ? { 'X-Merlin-Version': version } : {}) };
     const source = new URL(apiBaseUrl).hostname.replace(/[^a-z0-9.-]/gi, '_');
     const registryFile = path.join(dataRoot, `custom-games-installs-${source}.json`);
     const cacheFile = path.join(dataRoot, `custom-games-catalog-${source}.json`);
@@ -1266,7 +1269,8 @@ function createCustomGamesService({ app, axios, authSession, apiBaseUrl, shell, 
                 if (operation.files?.stateFile) await fs.promises.unlink(operation.files.stateFile).catch(() => {});
                 if (operation.files?.partial) await fs.promises.rmdir(path.dirname(operation.files.partial)).catch(() => {});
             }
-            const code = error.code === 'ENOSPC' ? 'disk_space' : error.code === 'EACCES' || error.code === 'EPERM'
+            const code = error.response?.status === 426 && error.response.data?.code === 'launcher_update_required'
+                ? 'launcher_update_required' : error.code === 'ENOSPC' ? 'disk_space' : error.code === 'EACCES' || error.code === 'EPERM'
                 ? error.code : error.message || 'install_failed';
             active = null;
             emit(operation, onProgress, 'failed', { code, done: true });

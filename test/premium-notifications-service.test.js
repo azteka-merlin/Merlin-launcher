@@ -27,6 +27,19 @@ function harness(t, options = {}) {
     return { service, config: () => config, stored: () => stored, account: value => { account = value; } };
 }
 
+test('mandatory update denial does not leave a pending Premium operation or charge a cooldown', async t => {
+    const ctx = harness(t, { activate: async () => {
+        const error = new Error('update required');
+        error.response = { status: 426, data: { code: 'launcher_update_required', minimumVersion: '2.7.0' } };
+        throw error;
+    } });
+    const result = await ctx.service.activate('123', 'op-version');
+    assert.equal(result.success, false);
+    assert.equal(result.code, 'launcher_update_required');
+    assert.equal(result.statusRequired, false);
+    assert.deepEqual(ctx.config().premiumPendingOperations, []);
+});
+
 test('an uncertain local failure persists its operation by account and catalog caching preserves it', async t => {
     const ctx = harness(t);
     const result = await ctx.service.activate('123', 'op-1');

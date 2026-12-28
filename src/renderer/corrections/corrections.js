@@ -1247,7 +1247,7 @@ document.addEventListener('DOMContentLoaded', () => {
             ? 'corrections_cancelled'
             : `corrections_error_${result.code || 'download_failed'}`;
         const translated = tr(key);
-        const message = translated === key
+        const message = result.code === 'launcher_update_required' ? window.merlinUpdateRequiredText() : translated === key
             ? tr('corrections_error_download_failed')
             : translated;
         elements.progressStage.textContent = message;
@@ -1305,7 +1305,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!prepared.success) {
             const key = `corrections_error_${prepared.code || 'download_failed'}`;
             const translated = tr(key);
-            notify(translated === key ? tr('corrections_error_download_failed') : translated, 'error');
+            notify(prepared.code === 'launcher_update_required' ? window.merlinUpdateRequiredText()
+                : translated === key ? tr('corrections_error_download_failed') : translated, 'error');
             return;
         }
         openConfirmModal(item);

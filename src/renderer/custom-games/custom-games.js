@@ -816,6 +816,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function errorText(code) {
+        if (code === 'launcher_update_required') return window.merlinUpdateRequiredText();
         if (code === 'integrity_verification_required') return tr('custom_games_repair_verify');
         if (['game_version_unavailable', 'game_version_not_found'].includes(code)) return tr('custom_games_repair_unavailable');
         if (code === 'game_running' || code === 'game_running_check_failed') return tr('custom_games_game_running');

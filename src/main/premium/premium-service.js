@@ -206,6 +206,9 @@ function createPremiumService({
                 ? error.response.data.message
                 : error?.message || '';
         const normalized = detail.toLowerCase();
+        if (apiCode === 'launcher_update_required' || error?.code === 'launcher_update_required') {
+            return { code: 'launcher_update_required', message: detail };
+        }
 
         if (error?.code === 'expired' || normalized.includes('license expired')) {
             return { code: 'expired', message: detail };

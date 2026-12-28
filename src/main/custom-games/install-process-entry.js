@@ -58,7 +58,8 @@ function startInstallProcess({ parentPort = process.parentPort, createService,
                 service = factory({ app: { getPath: name => {
                     if (name !== 'userData') throw new Error('unsupported_app_path');
                     return message.userData;
-                } }, axios: axios || require('axios'), authSession: { getAccessToken }, apiBaseUrl: message.apiBaseUrl,
+                }, getVersion: () => typeof message.launcherVersion === 'string' && message.launcherVersion.length <= 64
+                    ? message.launcherVersion : '' }, axios: axios || require('axios'), authSession: { getAccessToken }, apiBaseUrl: message.apiBaseUrl,
                 initialCatalog: message.catalog,
                 // Opening folders, launching games and uninstalling stay in the
                 // main process. This child owns installation only.

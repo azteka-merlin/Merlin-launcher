@@ -147,6 +147,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     function errorMessage(result, fallbackKey = 'games_error_generic') {
         const code = result?.code || result?.reason;
+        if (code === 'launcher_update_required') return window.merlinUpdateRequiredText();
         const key = code ? `games_error_${code}` : fallbackKey;
         const translated = tr(key);
         if (translated !== key) return translated;

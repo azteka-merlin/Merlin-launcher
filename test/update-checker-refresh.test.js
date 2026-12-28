@@ -6,7 +6,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/shared/update-checker.js'), 'utf8');
 
-function setupUpdateChecker(checkForUpdates, { hidden = false } = {}) {
+function setupUpdateChecker(checkForUpdates, { hidden = false, failVersion = false } = {}) {
     const events = new Map();
     const elements = new Map();
     const intervals = [];
@@ -31,8 +31,9 @@ function setupUpdateChecker(checkForUpdates, { hidden = false } = {}) {
     };
     const window = {
         electronAPI: {
-            getVersion: async () => '2.0.8',
+            getVersion: async () => { if (failVersion) throw new Error('IPC unavailable'); return '2.0.8'; },
             checkForUpdates,
+            onUpdateRequired: callback => events.set('update-required', callback),
             onUpdateDownloadProgress: () => {}
         },
         addEventListener: (name, handler) => events.set(name, handler),
@@ -50,6 +51,29 @@ function setupUpdateChecker(checkForUpdates, { hidden = false } = {}) {
 const available = version => ({ success: true, updateAvailable: true, currentVersion: '2.0.8', latestVersion: version, downloadUrl: 'https://api-merlin.com/api/updates/download' });
 const none = { success: true, updateAvailable: false };
 const drain = () => new Promise(resolve => setImmediate(resolve));
+
+test('mandatory update can be dismissed while the badge remains and a blocked action reopens the notice', async () => {
+    const requirement = { ...available('2.7.0'), updateRequired: true, minimumRequiredVersion: '2.7.0' };
+    const app = setupUpdateChecker(async () => requirement);
+    await app.start();
+    assert.match(app.element('updateAvailableMessage').textContent, /outdated/);
+    assert.equal(app.element('updateLaterBtn').disabled, false);
+    app.element('updateLaterBtn').click();
+    assert.equal(app.element('updateAvailableModal').hidden, true);
+    assert.equal(app.element('updateNoticeBadge').hidden, false);
+    app.events.get('update-required')(requirement);
+    assert.equal(app.element('updateAvailableModal').hidden, false);
+});
+
+test('failure to paint the version label does not prevent independent startup or periodic update checks', async () => {
+    let checks = 0;
+    const app = setupUpdateChecker(async () => { checks++; return available('2.7.0'); }, { failVersion: true });
+    await app.start();
+    assert.equal(checks, 1);
+    assert.equal(app.intervals.length, 1);
+    app.setTime(5 * 60 * 1000); app.intervals[0].handler(); await drain();
+    assert.equal(checks, 2);
+});
 
 test('navigation checks for a newly published update without reopening a dismissed version', async () => {
     const results = [none, available('2.0.9'), available('2.0.9'), available('2.0.10')];
