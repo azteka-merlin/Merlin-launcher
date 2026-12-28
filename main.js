@@ -106,6 +106,7 @@ const { createUpdateService } = require('./src/main/updates/update-service');
 const { createSteamPluginService } = require('./src/main/steam-plugin/steam-plugin-service');
 const { createInstanceGuard } = require('./src/main/process/instance-guard');
 const { createProcessInfoReader } = require('./src/main/process/process-info');
+const { runOptionalStartupTask } = require('./src/main/process/startup-tasks');
 const { createDevShutdownRequest } = require('./src/main/process/dev-shutdown-request');
 
 let mainWindow;
@@ -937,7 +938,7 @@ app.whenReady().then(() => {
     else app.removeAsDefaultProtocolClient('merlin');
     configStore.load();
     migrateCloudDefault(configStore);
-    cloudSyncService.start();
+    runOptionalStartupTask('cloud_sync', () => cloudSyncService.start(), startupLog.record);
     void prepareCloudRuntime();
     const cloudRuntimeTimer = setInterval(() => { void prepareCloudRuntime(); }, 30000);
     cloudRuntimeTimer.unref?.();
@@ -951,7 +952,7 @@ app.whenReady().then(() => {
         startInBackground = !process.defaultApp && process.argv.includes('--background')
             && cloud.enabled === true && cloud.startAtLogin !== false;
     }
-    applyLoginItemSettings();
+    runOptionalStartupTask('login_item', applyLoginItemSettings, startupLog.record);
     console.info(`Merlin startup: development=${Boolean(process.defaultApp)}, background=${startInBackground}`);
     configureYouTubePlayerRequests();
     setApplicationMenu(configStore.get().language);

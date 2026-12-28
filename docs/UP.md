@@ -137,6 +137,8 @@ GitHub flow:
 
 ## Post-Build Checks
 
+Failure to prepare the local cloud configuration or register Windows auto-start no longer prevents the main window from opening. These optional startup failures are recorded as `startup_optional_failed`, with their stage and sanitized error, in `merlin_startup.log`. Existing files and saves are retained; this does not automatically reset permissions, settings or caches.
+
 The API may declare `minimumRequiredVersion` independently of its latest optional release. The Launcher keeps its update modal dismissible and its badge visible when an update is required. Activations, correction downloads/installation and custom-game installation/update/repair are blocked by the main-process guard once the requirement is known; the API independently rejects unsupported clients with HTTP 426. Library/saves, navigation, verification, cancellation and the Launcher installer remain available. Version headers accompany API requests, including the isolated game installer. Mandatory denials retain their typed error and do not invalidate the license. Update checks still run on startup and every five minutes without user activity.
 
 - `npm test` passes.
